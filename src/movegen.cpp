@@ -30,6 +30,42 @@ bool IsSquareAttacked(const Position* pos, const int square, const int side) {
     return false;
 }
 
+bool WouldGiveCheck(const Position* pos, const Move move) {
+    assert(!isCastle(move));
+
+    const int us = pos->side;
+    const int them = us ^ 1;
+    const Square from = From(move);
+    const Square to = To(move);
+    const int movingType = GetPieceType(Piece(move));
+    const int targetType = isPromo(move) ? getPromotedPiecetype(move) : movingType;
+    const Bitboard fromBit = Bitboard(1) << from;
+    const Bitboard toBit = Bitboard(1) << to;
+    const Square capturedSquare = isEnpassant(move)
+        ? to + (us == WHITE ? 8 : -8)
+        : to;
+    const Bitboard occupied = (pos->Occupancy(BOTH) & ~fromBit
+                               & ~(Bitboard(1) << capturedSquare)) | toBit;
+    Bitboard pieces[6];
+    for (int type = PAWN; type <= KING; ++type)
+        pieces[type] = pos->getPieceColorBB(type, us);
+    pieces[movingType] &= ~fromBit;
+    pieces[targetType] |= toBit;
+
+    const Square kingSquare = KingSQ(pos, them);
+    if (getPawnAttacks(kingSquare, them) & pieces[PAWN])
+        return true;
+    if (getKnightAttacks(kingSquare) & pieces[KNIGHT])
+        return true;
+    if (getKingAttacks(kingSquare) & pieces[KING])
+        return true;
+    if (getBishopAttacks(kingSquare, occupied) & (pieces[BISHOP] | pieces[QUEEN]))
+        return true;
+    if (getRookAttacks(kingSquare, occupied) & (pieces[ROOK] | pieces[QUEEN]))
+        return true;
+    return false;
+}
+
 // Check for move legality by generating the list of legal moves in a position and checking if that move is present
 bool MoveExists(Position* pos, const Move move) {
     MoveList list;

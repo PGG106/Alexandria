@@ -32,6 +32,8 @@ void quietChecks(Position* pos, MoveList* movelist);
 // Check for move legality
 [[nodiscard]] bool IsLegal(Position* pos, Move move);
 
+[[nodiscard]] bool WouldGiveCheck(const Position* pos, Move move);
+
 // generate moves
 void GenerateMoves(MoveList* move_list, Position* pos, MovegenType type);
 
