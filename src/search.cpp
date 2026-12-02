@@ -1054,6 +1054,12 @@ int Quiescence(int alpha, int beta, int depth, ThreadData* td, SearchStack* ss) 
 
         totalMoves++;
 
+        const Move previousMove = ss->ply > 0 ? (ss - 1)->move : NOMOVE;
+        const bool recapture = previousMove != NOMOVE && To(move) == To(previousMove);
+        if (!inCheck && !isMated(bestScore) && totalMoves > 2
+            && !isPromo(move) && !recapture)
+            continue;
+
         // Futility pruning. If static eval is far below alpha, only search moves that win material.
         if (!isMated(bestScore)) {
             const int futilityBase = ss->staticEval + qsBaseFutility();
