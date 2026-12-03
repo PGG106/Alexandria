@@ -26,8 +26,8 @@ constexpr int MAX_PAWN_PAIR_FEATURES = 128;
 // Upper bound on the active threat features per perspective (asspulled)
 constexpr int MAX_THREAT_FEATURES = 128;
 constexpr int L1_SIZE = 1024;
-constexpr int L2_SIZE = 16;
-constexpr int EFFECTIVE_L2_SIZE = 16 * (1 + DUAL_ACTIVATION);
+constexpr int L2_SIZE = 32;
+constexpr int EFFECTIVE_L2_SIZE = L2_SIZE * (1 + DUAL_ACTIVATION);
 constexpr int L3_SIZE = 32;
 constexpr int OUTPUT_BUCKETS = 8;
 
