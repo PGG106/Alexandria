@@ -416,6 +416,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
     ss->moveCount = 0;
     int eval;
     int rawEval;
+    int correction = 0;
     int score = -MAXSCORE;
     TTEntry tte;
 
@@ -509,7 +510,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
     else if (ttHit) {
         // If the value in the TT is valid we use that, otherwise we call the static evaluation function
         rawEval = ttEval != SCORE_NONE ? ttEval : EvalPosition(pos, &td->FTable);
-        auto correction = GetCorrHistAdjustment(pos, sd, ss);
+        correction = GetCorrHistAdjustment(pos, sd, ss);
         eval = ss->staticEval = adjustEval(pos,correction,  rawEval);
 
         // We can also use the tt score as a more accurate form of eval
@@ -520,7 +521,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
     else {
         // If we don't have anything in the TT we have to call evalposition
         rawEval = EvalPosition(pos, &td->FTable);
-        auto correction = GetCorrHistAdjustment(pos, sd, ss);
+        correction = GetCorrHistAdjustment(pos, sd, ss);
         eval = ss->staticEval = adjustEval(pos,correction,  rawEval);
         // Save the eval into the TT
         StoreTTEntry(pos->getPoskey(), NOMOVE, SCORE_NONE, rawEval, HFNONE, 0, pvNode, ttPv);
@@ -571,11 +572,13 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
         }
 
         // Reverse futility pruning
+        const int rfpMargin = futilityMargin(depth, improving, badNode)
+                            + std::abs(correction) * 2 / 3;
         if (   depth <= 9
             && !isDecisive(eval)
             && (ttMove == NOMOVE || isTactical(ttMove))
-            && eval - futilityMargin(depth, improving, badNode) >= beta)
-            return (eval - futilityMargin(depth, improving, badNode) + beta) / 2;
+            && eval - rfpMargin >= beta)
+            return (eval - rfpMargin + beta) / 2;
 
         // Null move pruning: If our position is so good that we can give the opponent a free move and still fail high,
         // return early. At higher depth we do a reduced search with null move pruning disabled (ie verification search)
@@ -1015,7 +1018,7 @@ int Quiescence(int alpha, int beta, int depth, ThreadData* td, SearchStack* ss) 
             // If the value in the TT is valid we use that, otherwise we call the static evaluation function
             rawEval = tte.eval != SCORE_NONE ? tte.eval : EvalPosition(pos, &td->FTable);
             auto correction = GetCorrHistAdjustment(pos, sd, ss);
-            bestScore = ss->staticEval = adjustEval(pos,correction,  rawEval);
+            bestScore = ss->staticEval = adjustEval(pos, correction,  rawEval);
 
             // We can also use the TT score as a more accurate form of eval
             if (    ttScore != SCORE_NONE
