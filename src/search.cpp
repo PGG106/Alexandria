@@ -564,6 +564,12 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             depth--;
         }
 
+        if (depth >= 2 && (ss - 1)->reduction >= 3
+            && (ss - 1)->staticEval != SCORE_NONE && ss->staticEval != SCORE_NONE
+            && ss->staticEval + (ss - 1)->staticEval < 0) {
+            depth++;
+        }
+
         // Reverse futility pruning
         if (   depth <= 9
             && !isDecisive(eval)
