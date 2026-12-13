@@ -872,11 +872,13 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                 updateCHScore(ss, move, bonus);
             }
         }
-        // If we skipped LMR and this isn't the first move of the node we'll search with a reduced window and full depth
+        // When LMR is skipped, use the quiet reduction curve even for noisy moves.
         else if (!pvNode || totalMoves > 1) {
-            const int reduction = reductions[isQuiet][std::min(depth, 63)][std::min(totalMoves, 63)];
-            score = -Negamax<false>(-alpha - 1, -alpha, newDepth - (reduction > 5),
-                                    !cutNode, td, ss + 1);
+            int reduction = reductions[1][std::min(depth, 63)][std::min(totalMoves, 63)];
+            reduction += ttPv - pvNode;
+            reduction += (ttMove == NOMOVE);
+            const int d = newDepth - (reduction > 4) - (reduction > 5 && newDepth > 2);
+            score = -Negamax<false>(-alpha - 1, -alpha, d, !cutNode, td, ss + 1);
         }
 
         // PV Search: Search the first move and every move that beat alpha with full depth and a full window
