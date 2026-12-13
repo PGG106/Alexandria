@@ -874,7 +874,9 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
         }
         // If we skipped LMR and this isn't the first move of the node we'll search with a reduced window and full depth
         else if (!pvNode || totalMoves > 1) {
-            score = -Negamax<false>(-alpha - 1, -alpha, newDepth, !cutNode, td, ss + 1);
+            const int reduction = reductions[isQuiet][std::min(depth, 63)][std::min(totalMoves, 63)];
+            score = -Negamax<false>(-alpha - 1, -alpha, newDepth - (reduction > 5),
+                                    !cutNode, td, ss + 1);
         }
 
         // PV Search: Search the first move and every move that beat alpha with full depth and a full window
