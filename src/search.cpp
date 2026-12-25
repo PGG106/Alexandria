@@ -851,7 +851,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             }
 
             // clamp the reduced depth so that we can't drop into Qsearch and to only allow a minor extension
-            int reducedDepth = std::max(1, std::min(newDepth - depthReduction, newDepth))  + pvNode;
+            int reducedDepth = std::max(1, std::min(newDepth - depthReduction, newDepth + 1)) + pvNode;
 
             // search current move with reduced depth:
             ss->reduction = static_cast<int16_t >(depthReduction);
