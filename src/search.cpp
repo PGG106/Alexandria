@@ -157,8 +157,9 @@ bool SEE(const Position* pos, const Move move, const int threshold) {
 
     // It doesn't matter if the to square is occupied or not
     Bitboard occupied = pos->Occupancy(BOTH) ^ (1ULL << from);
+    // In en passant the captured pawn isn't on the to square, so we have to remove it separately
     if (isEnpassant(move))
-        occupied ^= pos->getEpSquare();
+        occupied ^= 1ULL << (pos->side == WHITE ? to + 8 : to - 8);
 
     Bitboard attackers = AttacksTo(pos, to, occupied);
 
