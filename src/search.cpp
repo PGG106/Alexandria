@@ -831,6 +831,10 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                 if(complexity > 50)
                     depthReduction -= 1;
 
+                // Reduce more if the eval is well below alpha
+                if (!inCheck && eval + 150 < alpha)
+                    depthReduction += 1;
+
                 // Decrease the reduction for moves that have a good history score and increase it for moves with a bad score
                 depthReduction -= moveHistory / historyQuietLmrDivisor();
             }
