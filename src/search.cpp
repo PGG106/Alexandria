@@ -691,6 +691,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
     int totalMoves = 0;
     bool skipQuiets = false;
+    bool ttMoveExtended = false;
 
     Movepicker mp;
     InitMP(&mp, pos, sd, ss, ttMove, SCORE_NONE,SEARCH, rootNode);
@@ -770,6 +771,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
                 if (singularScore < singularBeta) {
                     extension = 1;
+                    ttMoveExtended = true;
 
                     if (   !pvNode
                         &&  singularScore < singularBeta - singularDoubleExtensionMargin()) {
@@ -850,6 +852,9 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                 // Decrease the reduction for moves that have a good history score and increase it for moves with a bad score
                 depthReduction -= moveHistory / historyNoisyLmrDivisor();
             }
+
+            if (ttMoveExtended)
+                depthReduction += 1;
 
             // clamp the reduced depth so that we can't drop into Qsearch and to only allow a minor extension
             int reducedDepth = std::max(1, std::min(newDepth - depthReduction, newDepth))  + pvNode;
