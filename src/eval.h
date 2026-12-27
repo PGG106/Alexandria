@@ -11,12 +11,13 @@
     int rooks = CountBits(getPieceBB(pos, ROOK));
     int queens = CountBits(getPieceBB(pos, QUEEN));
 
-    return (pawns * 100 + knights * 422 + bishops * 422 + rooks * 642 + queens * 1015);
+    return pawns * evalPawnValue() + knights * evalKnightValue() + bishops * evalBishopValue()
+           + rooks * evalRookValue() + queens * evalQueenValue();
 }
 
 [[nodiscard]] static inline int ScaleMaterial(const Position* pos, int eval) {
 
-    const int scale = (22400 + getMaterialValue(pos)) / 32;
+    const int scale = (evalMaterialBase() + getMaterialValue(pos)) / 32;
 
     return (eval * scale) / 1024;
 }
@@ -36,7 +37,7 @@
 [[nodiscard]] inline int adjustEval(const Position *pos, const int correction, const int rawEval) {
     int adjustedEval = rawEval;
 
-    adjustedEval = adjustedEval * (200 - pos->get50MrCounter()) / 200;
+    adjustedEval = adjustedEval * (evalFiftyMoveScale() - pos->get50MrCounter()) / evalFiftyMoveScale();
 
     adjustedEval = ScaleMaterial(pos, adjustedEval);
 

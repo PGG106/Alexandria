@@ -28,7 +28,6 @@ int pawnhistory_malus(const int depth);
 // Getters for the history heuristics
 [[nodiscard]] int GetHHScore(const Position* pos, const SearchData* sd, const Move move);
 [[nodiscard]] int GetRHScore(const Position* pos, const SearchData* sd, const Move move);
-[[nodiscard]] int GetCHScore(const SearchStack* ss, const Move move);
 [[nodiscard]] int GetSingleCHScore(const SearchStack* ss, const Move move, const int offset);
 [[nodiscard]] int GetCapthistScore(const Position* pos, const SearchData* sd, const Move move);
 [[nodiscard]] int GetPawnHistScore(const Position* pos, const SearchData* sd, const Move move);

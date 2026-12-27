@@ -337,7 +337,7 @@ int AspirationWindowSearch(int prev_eval, int depth, ThreadData* td) {
     int score;
     td->RootDepth = depth;
     SearchData* sd = &td->sd;
-    SearchStack stack[MAXDEPTH + 6], *ss = stack + 6;
+    SearchStack stack[MAXDEPTH + 7], *ss = stack + 6;
     // Explicitly clean stack
     for (int i = -6; i < MAXDEPTH; i++) {
         (ss + i)->move = NOMOVE;
@@ -349,6 +349,7 @@ int AspirationWindowSearch(int prev_eval, int depth, ThreadData* td) {
     }
     for (int i = 0; i < MAXDEPTH; i++) {
         (ss + i)->ply = i;
+        (ss + i)->cutoffCount = 0;
         (ss + i)->contHistEntry = &sd->contHist[PieceTo(NOMOVE)];
     }
     // We set an expected window for the score at the next search depth, this window is not 100% accurate so we might need to try a bigger window and re-search the position
@@ -392,7 +393,7 @@ int AspirationWindowSearch(int prev_eval, int depth, ThreadData* td) {
         else
             break;
         // Progressively increase how much the windows are increased by at each fail
-        delta *= 1.44;
+        delta = delta * aspWinDeltaMul() / 100.0;
     }
     return score;
 }
@@ -498,6 +499,9 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
     // clean killers and excluded move for the next ply
     (ss + 1)->excludedMove = NOMOVE;
     (ss + 1)->searchKiller = NOMOVE;
+    (ss + 2)->cutoffCount = 0;
+
+    int correction = 0;
 
     // If we are in check or searching a singular extension we avoid pruning before the move loop
     if (inCheck) {
@@ -510,7 +514,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
     else if (ttHit) {
         // If the value in the TT is valid we use that, otherwise we call the static evaluation function
         rawEval = ttEval != SCORE_NONE ? ttEval : EvalPosition(pos, &td->FTable);
-        auto correction = GetCorrHistAdjustment(pos, sd, ss);
+        correction = GetCorrHistAdjustment(pos, sd, ss);
         eval = ss->staticEval = adjustEval(pos,correction,  rawEval);
 
         // We can also use the tt score as a more accurate form of eval
@@ -521,7 +525,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
     else {
         // If we don't have anything in the TT we have to call evalposition
         rawEval = EvalPosition(pos, &td->FTable);
-        auto correction = GetCorrHistAdjustment(pos, sd, ss);
+        correction = GetCorrHistAdjustment(pos, sd, ss);
         eval = ss->staticEval = adjustEval(pos,correction,  rawEval);
         // Save the eval into the TT
         StoreTTEntry(pos->getPoskey(), NOMOVE, SCORE_NONE, rawEval, HFNONE, 0, pvNode, ttPv);
@@ -567,7 +571,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
         if (depth >= 2 && (ss - 1)->reduction >= 3
             && (ss - 1)->staticEval != SCORE_NONE && ss->staticEval != SCORE_NONE
-            && ss->staticEval + (ss - 1)->staticEval < 0) {
+            && ss->staticEval + (ss - 1)->staticEval < hindsightExtEval()) {
             depth++;
         }
 
@@ -576,7 +580,8 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             && !isDecisive(eval)
             && (ttMove == NOMOVE || isTactical(ttMove))
             && eval - futilityMargin(depth, improving, badNode) >= beta)
-            return (eval - futilityMargin(depth, improving, badNode) + beta) / 2;
+            return ((eval - futilityMargin(depth, improving, badNode)) * rfpReturnWeight()
+                    + beta * (1024 - rfpReturnWeight())) / 1024;
 
         // Null move pruning: If our position is so good that we can give the opponent a free move and still fail high,
         // return early. At higher depth we do a reduced search with null move pruning disabled (ie verification search)
@@ -589,7 +594,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             && BoardHasNonPawns(pos, pos->side)) {
 
             ss->move = NOMOVE;
-            const int R = 4 + depth / 3 + std::min((eval - beta) / nmpReductionEvalDivisor(), 3);
+            const int R = 4 + depth * 100 / nmpDepthDivisor() + std::min((eval - beta) / nmpReductionEvalDivisor(), 3);
             ss->contHistEntry = &sd->contHist[PieceTo(NOMOVE)];
 
             TTPrefetch(keyAfter(pos, NOMOVE));
@@ -621,7 +626,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             }
         }
         // Razoring
-        if (eval + razoringCoeff() * depth < alpha)
+        if (eval + razoringBase() + razoringCoeff() * depth < alpha)
         {
             const int razorScore = Quiescence<false>(alpha, beta, 0, td, ss);
             if (razorScore <= alpha)
@@ -691,6 +696,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
     int totalMoves = 0;
     bool skipQuiets = false;
+    bool ttMoveExtended = false;
 
     Movepicker mp;
     InitMP(&mp, pos, sd, ss, ttMove, SCORE_NONE,SEARCH, rootNode);
@@ -714,7 +720,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
         if (   !rootNode
             && !isMated(bestScore)) {
 
-            const int reduction = reductions[isQuiet][std::min(depth, 63)][std::min(totalMoves, 63)] / 1024;
+            const int reduction = pruningReductions[isQuiet][std::min(depth, 63)][std::min(totalMoves, 63)];
             // lmrDepth is the current depth minus the reduction the move would undergo in lmr, this is helpful because it helps us discriminate the bad moves with more accuracy
             const int lmrDepth = std::max(0, depth - reduction + moveHistory / lmrDepthDivisor());
 
@@ -760,8 +766,8 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                 && (ttBound & HFLOWER)
                 && !isDecisive(ttScore)
                 &&  ttDepth >= depth - 3) {
-                const int singularBeta = ttScore - depth * 5 / 8
-                                         - depth * (ttPv && !pvNode);
+                const int singularBeta = ttScore - depth * singularBetaMargin() / 1024
+                                         - depth * (ttPv && !pvNode) * singularBetaTtPvMargin() / 1024;
                 const int singularDepth = (depth - 1) / 2;
 
                 ss->excludedMove = ttMove;
@@ -770,6 +776,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
                 if (singularScore < singularBeta) {
                     extension = 1;
+                    ttMoveExtended = true;
 
                     if (   !pvNode
                         &&  singularScore < singularBeta - singularDoubleExtensionMargin()) {
@@ -778,7 +785,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                     }
                 }
                 else if (singularScore >= beta && !isDecisive(singularScore))
-                    return singularScore;
+                    return (singularScore * multicutWeight() + beta * (1024 - multicutWeight())) / 1024;
 
                 // If we didn't successfully extend and our TT score is above beta reduce the search depth
                 else if (ttScore >= beta)
@@ -792,6 +799,8 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
         }
         // we adjust the search depth based on potential extensions
         int newDepth = depth - 1 + extension;
+
+        const int capturedValue = isQuiet ? 0 : SEEValue[isEnpassant(move) ? PAWN : pos->PieceOn(To(move))];
 
         ss->move = move;
         // Play the move
@@ -808,18 +817,21 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
             // Fuck
             if (cutNode)
-                depthReduction += lmrCutNode();
+                depthReduction += isQuiet ? lmrCutNode() : lmrNoisyCutNode();
 
             // Reduce more if we are not improving
             if (!improving)
-                depthReduction += lmrNotImproving();
+                depthReduction += isQuiet ? lmrNotImproving() : lmrNoisyNotImproving();
 
             // Decrease the reduction for moves that give check
             if (pos->getCheckers())
-                depthReduction -= lmrCheck();
+                depthReduction -= isQuiet ? lmrCheck() : lmrNoisyCheck();
 
             if (isQuiet) {
                 depthReduction += lmrQuietOffset();
+
+                if (!inCheck && !isDecisive(alpha))
+                    depthReduction += lmrEvalAlpha() * std::clamp(alpha - eval, -64, 96) / 128;
 
                 // Reduce less if the move is a refutation
                 if (move == mp.killer || move == mp.counter)
@@ -829,7 +841,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                 if (ttPv)
                     depthReduction -= lmrTtPv() + cutNode * lmrTtPvCutNode();
 
-                if (complexity > 50)
+                if (complexity > lmrComplexityThreshold())
                     depthReduction -= lmrComplexity();
 
                 // Decrease the reduction for moves that have a good history score and increase it for moves with a bad score
@@ -840,7 +852,41 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
                 // Decrease the reduction for moves that have a good history score and increase it for moves with a bad score
                 depthReduction -= moveHistory * 1024 / historyNoisyLmrDivisor();
+
+                depthReduction -= lmrCapturedValue() * capturedValue / 1024;
             }
+
+            // hahahahaha
+            if ((ss + 1)->cutoffCount > 2)
+                depthReduction += lmrCutoffCount();
+
+            if (ttMoveExtended)
+                depthReduction += lmrTtMoveExtended();
+
+            if (ttMove && isTactical(ttMove))
+                depthReduction += lmrTtCapture();
+
+            if (cutNode && !ttMove && !excludedMove)
+                depthReduction += lmrNoTtMove();
+
+            if (ttPv && ttHit && ttDepth >= depth)
+                depthReduction -= lmrTtDepth();
+
+            if (ttPv && ttScore != SCORE_NONE && ttScore <= alpha)
+                depthReduction += lmrTtPvFailLow();
+
+            if (alpha != old_alpha)
+                depthReduction += lmrAlphaRaised();
+
+            if (inCheck)
+                depthReduction += lmrInCheck();
+
+            depthReduction -= lmrCorrection() * std::abs(correction) / 128;
+            depthReduction -= lmrMoveCount() * totalMoves;
+
+            // Scale up reductions for expected all-nodes
+            if (!cutNode && !pvNode)
+                depthReduction += depthReduction * lmrAllNode() / (256 * depth + 256);
 
             depthReduction /= 1024;
 
@@ -856,14 +902,14 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             if (score > alpha && newDepth > reducedDepth) {
                 // Based on the value returned by our reduced search see if we should search deeper or shallower,
                 // this is an exact yoink of what SF does and frankly i don't care lmao
-                const bool doDeeperSearch = score > (bestScore + doDeeperBaseMargin() + 2 * newDepth);
-                const bool doShallowerSearch = score < (bestScore + newDepth + doShallowerBaseMargin());
+                const bool doDeeperSearch = score > (bestScore + doDeeperBaseMargin() + doDeeperDepthMul() * newDepth / 100);
+                const bool doShallowerSearch = score < (bestScore + doShallowerDepthMul() * newDepth / 100 + doShallowerBaseMargin());
                 newDepth += doDeeperSearch - doShallowerSearch;
                 if (newDepth > reducedDepth)
                     score = -Negamax<false>(-alpha - 1, -alpha, newDepth, !cutNode, td, ss + 1);
 
-                int bonus = score > alpha ? history_bonus(depth)
-                                          : -history_malus(depth);
+                int bonus = score > alpha ? history_bonus(depth) * lmrResearchBonusScale() / 1024
+                                          : -history_malus(depth) * lmrResearchMalusScale() / 1024;
                 updateCHScore(ss, move, bonus);
             }
         }
@@ -903,6 +949,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                 }
 
                 if (score >= beta) {
+                    ss->cutoffCount++;
                     // If the move that caused the beta cutoff is quiet we have a killer move
                     if (isQuiet) {
                         ss->searchKiller = bestMove;
@@ -1028,7 +1075,7 @@ int Quiescence(int alpha, int beta, int depth, ThreadData* td, SearchStack* ss) 
         // Stand pat
         if (bestScore >= beta) {
             if (!isDecisive(beta) && !isDecisive(bestScore))
-                return (bestScore + beta) / 2;
+                return (bestScore * qsStandPatWeight() + beta * (1024 - qsStandPatWeight())) / 1024;
             return bestScore;
         }
 
@@ -1108,7 +1155,7 @@ int Quiescence(int alpha, int beta, int depth, ThreadData* td, SearchStack* ss) 
     }
 
     if (bestScore >= beta && !isDecisive(bestScore) && !isDecisive(beta))
-        bestScore = (bestScore + beta) / 2;
+        bestScore = (bestScore * qsReturnWeight() + beta * (1024 - qsReturnWeight())) / 1024;
 
     // Set the TT bound based on whether we failed high, for qsearch we never use the exact bound
     int bound = bestScore >= beta ? HFLOWER : HFUPPER;

@@ -15,6 +15,7 @@ struct SearchStack {
     int (*contHistEntry)[12 * 64];
     int16_t reduction;
     int moveCount;
+    int cutoffCount;
 };
 
 

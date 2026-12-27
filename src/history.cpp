@@ -82,10 +82,10 @@ void updatePawnHistScore(const Position *pos, SearchData *sd, const Move move, i
 
 void updateCHScore(SearchStack *ss, const Move move, const int bonus) {
     // Update move score
-    updateSingleCHScore(ss, move, bonus, 1);
-    updateSingleCHScore(ss, move, bonus, 2);
-    updateSingleCHScore(ss, move, bonus, 4);
-    updateSingleCHScore(ss, move, bonus, 6);
+    updateSingleCHScore(ss, move, bonus * contUpdate1Weight() / 1024, 1);
+    updateSingleCHScore(ss, move, bonus * contUpdate2Weight() / 1024, 2);
+    updateSingleCHScore(ss, move, bonus * contUpdate4Weight() / 1024, 4);
+    updateSingleCHScore(ss, move, bonus * contUpdate6Weight() / 1024, 6);
 }
 
 void updateSingleCHScore(SearchStack *ss, const Move move, const int bonus, const int offset) {
@@ -157,12 +157,6 @@ int GetRHScore(const Position *pos, const SearchData *sd, const Move move) {
     return sd->rootHistory[pos->side][FromTo(move)];
 }
 
-// Returns the history score of a move
-int GetCHScore(const SearchStack *ss, const Move move) {
-    return GetSingleCHScore(ss, move, 1) + GetSingleCHScore(ss, move, 2)
-    + GetSingleCHScore(ss, move, 4) + GetSingleCHScore(ss, move, 6);
-}
-
 int GetSingleCHScore(const SearchStack *ss, const Move move, const int offset) {
     return (ss - offset)->move
                ? (*((ss - offset)->contHistEntry))[PieceTo(move)]
@@ -190,7 +184,7 @@ void updateSingleCorrHistScore(int &entry, const int bonus) {
 }
 
 void updateCorrHistScore(const Position *pos, SearchData *sd, const SearchStack *ss, const int depth, const int diff) {
-    int bonus = std::clamp(diff * depth / 8, -CORRHIST_MAX / 4, CORRHIST_MAX / 4);
+    int bonus = std::clamp(diff * depth * 100 / corrhistBonusDivisor(), -corrhistBonusClamp(), corrhistBonusClamp());
 
     updateSingleCorrHistScore(sd->pawnCorrHist[pos->side][pos->state().pawnKey % CORRHIST_SIZE], bonus);
     updateSingleCorrHistScore(sd->whiteNonPawnCorrHist[pos->side][pos->state().whiteNonPawnKey % CORRHIST_SIZE], bonus);
@@ -222,7 +216,12 @@ int GetCorrHistAdjustment(const Position *pos, const SearchData *sd, const Searc
 int GetHistoryScore(const Position *pos, const SearchData *sd, const Move move, const SearchStack *ss,
                     const bool rootNode) {
     if (!isTactical(move))
-        return GetHHScore(pos, sd, move) + GetCHScore(ss, move) + GetPawnHistScore(pos, sd, move)
+        return GetHHScore(pos, sd, move) * mpHHWeight() / 1024
+               + GetSingleCHScore(ss, move, 1) * mpCont1Weight() / 1024
+               + GetSingleCHScore(ss, move, 2) * mpCont2Weight() / 1024
+               + GetSingleCHScore(ss, move, 4) * mpCont4Weight() / 1024
+               + GetSingleCHScore(ss, move, 6) * mpCont6Weight() / 1024
+               + GetPawnHistScore(pos, sd, move) * mpPawnWeight() / 1024
                + rootNode * 4 * GetRHScore(pos, sd, move);
     else
         return GetCapthistScore(pos, sd, move);
@@ -231,9 +230,11 @@ int GetHistoryScore(const Position *pos, const SearchData *sd, const Move move, 
 int GetHistoryScoreSearch(const Position *pos, const SearchData *sd, const Move move, const SearchStack *ss,
                           const bool rootNode) {
     if (!isTactical(move))
-        return GetHHScore(pos, sd, move) + GetSingleCHScore(ss, move, 1)
-               + GetSingleCHScore(ss, move, 2) + GetSingleCHScore(ss, move, 4)
-               + GetPawnHistScore(pos, sd, move)
+        return GetHHScore(pos, sd, move) * searchHHWeight() / 1024
+               + GetSingleCHScore(ss, move, 1) * searchCont1Weight() / 1024
+               + GetSingleCHScore(ss, move, 2) * searchCont2Weight() / 1024
+               + GetSingleCHScore(ss, move, 4) * searchCont4Weight() / 1024
+               + GetPawnHistScore(pos, sd, move) * searchPawnWeight() / 1024
                + rootNode * 4 * GetRHScore(pos, sd, move);
     return GetCapthistScore(pos, sd, move);
 }

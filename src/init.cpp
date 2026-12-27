@@ -82,12 +82,14 @@ void InitReductions() {
         for (int j = 1; j < 64; j++) {
             reductions[0][i][j] = 1024 * (lmrNoisyBase() / 100.0 + log(i) * log(j) / (lmrNoisytDivisor() / 100.0));
             reductions[1][i][j] = 1024 * (lmrQuietBase() / 100.0 + log(i) * log(j) / (lmrQuietDivisor() / 100.0));
+            pruningReductions[0][i][j] = pruningNoisyBase() / 100.0 + log(i) * log(j) / (pruningNoisyDivisor() / 100.0);
+            pruningReductions[1][i][j] = pruningQuietBase() / 100.0 + log(i) * log(j) / (pruningQuietDivisor() / 100.0);
         }
     }
 
     for (int depth = 0; depth < 64; depth++) {
-        lmp_margin[depth][0] = 1.5 + 0.5 * std::pow(depth, 2.0); // Not improving
-        lmp_margin[depth][1] = 3.0 + 1.0 * std::pow(depth, 2.0); // improving
+        lmp_margin[depth][0] = lmpBase() / 100.0 + lmpMul() / 100.0 * std::pow(depth, 2.0); // Not improving
+        lmp_margin[depth][1] = lmpImprovingBase() / 100.0 + lmpImprovingMul() / 100.0 * std::pow(depth, 2.0); // improving
     }
 }
 
