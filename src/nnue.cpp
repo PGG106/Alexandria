@@ -571,16 +571,16 @@ void NNUE::updateThreatAccumulators(Position *pos)
 
                 for (int i = 0; i < addCount; ++i)
                 {
-                    const vepi16 *row = reinterpret_cast<const vepi16 *>(&net->ThreatWeights[size_t(adds[i]) * L1_SIZE + b]);
+                    const vepi8h *row = reinterpret_cast<const vepi8h *>(&net->ThreatWeights[size_t(adds[i]) * L1_SIZE + b]);
                     for (int j = 0; j < NUM_REGI; ++j)
-                        acc[j] = vec_add_epi16(acc[j], row[j]);
+                        acc[j] = vec_add_epi16(acc[j], vec_cvtepi8_epi16(row[j]));
                 }
 
                 for (int i = 0; i < subCount; ++i)
                 {
-                    const vepi16 *row = reinterpret_cast<const vepi16 *>(&net->ThreatWeights[size_t(subs[i]) * L1_SIZE + b]);
+                    const vepi8h *row = reinterpret_cast<const vepi8h *>(&net->ThreatWeights[size_t(subs[i]) * L1_SIZE + b]);
                     for (int j = 0; j < NUM_REGI; ++j)
-                        acc[j] = vec_sub_epi16(acc[j], row[j]);
+                        acc[j] = vec_sub_epi16(acc[j], vec_cvtepi8_epi16(row[j]));
                 }
 
                 vepi16 *dstPtr = reinterpret_cast<vepi16 *>(&dst[b]);
