@@ -67,7 +67,7 @@ using NNUEIndices = std::array<std::size_t, 2>;
 
 struct QuantisedNetwork {
     int16_t FTWeights[INPUT_BUCKETS * NUM_INPUTS * L1_SIZE];
-    int16_t ThreatWeights[THREAT_INPUTS * L1_SIZE];
+    int8_t  ThreatWeights[THREAT_INPUTS * L1_SIZE];
     int16_t FTBiases [L1_SIZE];
     int8_t  L1Weights[L1_SIZE][OUTPUT_BUCKETS][L2_SIZE];
     float   L1Biases [OUTPUT_BUCKETS][L2_SIZE];
@@ -79,7 +79,7 @@ struct QuantisedNetwork {
 
 struct Network {
     int16_t FTWeights[INPUT_BUCKETS * NUM_INPUTS * L1_SIZE];
-    int16_t ThreatWeights[THREAT_INPUTS * L1_SIZE];
+    int8_t  ThreatWeights[THREAT_INPUTS * L1_SIZE];
     int16_t FTBiases [L1_SIZE];
     int8_t  L1Weights[OUTPUT_BUCKETS][L1_SIZE * L2_SIZE];
     float   L1Biases [OUTPUT_BUCKETS][L2_SIZE];

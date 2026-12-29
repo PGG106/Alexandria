@@ -1,6 +1,8 @@
 #include "../src/nnue.h"
 #include "../src/simd.h"
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -51,9 +53,9 @@ void permute_transpose(const NnzPermutation& permutation) {
         for (int output = 0; output < L1_SIZE / 2; ++output) {
             const int source = permutation[output];
             permutedNet.ThreatWeights[feature * L1_SIZE + output]
-                = quantisedNet.ThreatWeights[feature * L1_SIZE + source];
+                = static_cast<int8_t>(quantisedNet.ThreatWeights[feature * L1_SIZE + source]);
             permutedNet.ThreatWeights[feature * L1_SIZE + output + L1_SIZE / 2]
-                = quantisedNet.ThreatWeights[feature * L1_SIZE + source + L1_SIZE / 2];
+                = static_cast<int8_t>(quantisedNet.ThreatWeights[feature * L1_SIZE + source + L1_SIZE / 2]);
         }
 
     for (int output = 0; output < L1_SIZE / 2; ++output) {
@@ -66,7 +68,6 @@ void permute_transpose(const NnzPermutation& permutation) {
     // Transpose FT weights and biases so that packus transposes it back to the intended order
 #if defined(USE_SIMD)
     __m128i *weight = reinterpret_cast<__m128i*>(permutedNet.FTWeights);
-    __m128i *threatWeight = reinterpret_cast<__m128i*>(permutedNet.ThreatWeights);
     __m128i *biases = reinterpret_cast<__m128i*>(permutedNet.FTBiases);
     constexpr int numChunks = sizeof(__m128i) / sizeof(int16_t);
 
@@ -92,12 +93,12 @@ void permute_transpose(const NnzPermutation& permutation) {
     }
 
     // Transpose threat weights
-    for (int i = 0; i < THREAT_INPUTS * L1_SIZE / numChunks; i += numRegi) {
+    for (int i = 0; i < THREAT_INPUTS * L1_SIZE; i += numRegi * numChunks) {
         for (int j = 0; j < numRegi; ++j)
-            regi[j] = threatWeight[i + j];
+            regi[j] = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(&permutedNet.ThreatWeights[i + j * numChunks]));
 
         for (int j = 0; j < numRegi; ++j)
-            threatWeight[i + j] = regi[order[j]];
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(&permutedNet.ThreatWeights[i + j * numChunks]), regi[order[j]]);
     }
 
     // Transpose biases
