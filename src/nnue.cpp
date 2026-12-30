@@ -156,15 +156,12 @@ void NNUE::init()
 }
 
 // get the threat features for the given position
-ThreatFeatures NNUE::getThreatFeatures(const BoardState &state)
+int NNUE::getThreatFeatures(const BoardState &state, int side, bool flip, uint16_t *indices)
 {
-    ThreatFeatures result;
+    int count = 0;
     const Bitboard occ = state.occupancies[WHITE] | state.occupancies[BLACK];
     // filter kings from the targets beforehand, as they aren't valid threat targets
     const Bitboard kings = state.bitboards[WK] | state.bitboards[BK];
-    const bool flip[2] = {
-        get_file[GetLsbIndex(state.bitboards[WK])] > 3,
-        get_file[GetLsbIndex(state.bitboards[BK])] > 3};
 
     for (int piece = WP; piece <= BK; ++piece)
     {
@@ -188,23 +185,14 @@ ThreatFeatures NNUE::getThreatFeatures(const BoardState &state)
             {
                 const Square to = popLsb(targets);
                 const int victim = state.pieces[to];
-                const int targetType = PieceType[victim];
-
-                if (TargetMap[attackerType][targetType] < 0)
-                    continue;
-
-                for (int perspective = WHITE; perspective <= BLACK; ++perspective)
-                {
-                    const int index = getThreatIndex(piece, victim, from, to, perspective, flip[perspective]);
-                    if (index < 0)
-                        continue;
-                    result.indices[perspective][result.count[perspective]++] = index;
-                }
+                const int index = getThreatIndex(piece, victim, from, to, side, flip);
+                if (index >= 0)
+                    indices[count++] = index;
             }
         }
     }
 
-    return result;
+    return count;
 }
 
 void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const int square,
@@ -491,10 +479,8 @@ void NNUE::updateThreatAccumulators(Position *pos)
         {
             ThreatAccumulator &accumulator = pos->threatAccumulators[ply];
             const BoardState &state = pos->history.boardStateHistory[ply];
-            ThreatFeatures threats = getThreatFeatures(state);
-
-            uint16_t *indices = threats.indices[side];
-            int count = threats.count[side];
+            uint16_t indices[MAX_THREAT_FEATURES + MAX_PAWN_PAIR_FEATURES];
+            int count = getThreatFeatures(state, side, flip, indices);
             const Bitboard *bitboards = state.bitboards;
             count += getPawnPairFeatures(bitboards[WP], bitboards[BP], bitboards[WP] | bitboards[BP],
                                         side, flip, indices + count);
