@@ -162,6 +162,11 @@ int NNUE::getThreatFeatures(const BoardState &state, int side, bool flip, uint16
     const Bitboard occ = state.occupancies[WHITE] | state.occupancies[BLACK];
     // filter kings from the targets beforehand, as they aren't valid threat targets
     const Bitboard kings = state.bitboards[WK] | state.bitboards[BK];
+<<<<<<< HEAD
+    const Bitboard pawnTargets = state.bitboards[WN] | state.bitboards[BN]
+                               | state.bitboards[WR] | state.bitboards[BR];
+=======
+>>>>>>> 11609c7 (Get Threats per side instead of always getting both)
 
     for (int piece = WP; piece <= BK; ++piece)
     {
@@ -177,10 +182,9 @@ int NNUE::getThreatFeatures(const BoardState &state, int side, bool flip, uint16
             const Square from = popLsb(attackingPieces);
             // TODO: Finally create a uniform interface for this mess
             Bitboard targets = attackerType == PAWN
-                                   ? getPawnAttacks(from, attackerColor)
-                                   : pieceAttacks(attackerType, from, occ);
+                                   ? getPawnAttacks(from, attackerColor) & pawnTargets
+                                   : pieceAttacks(attackerType, from, occ) & occ & ~kings;
 
-            targets &= occ & ~kings;
             while (targets)
             {
                 const Square to = popLsb(targets);
@@ -213,10 +217,9 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
     if (pieceType != KING)
     {
         // Add all the new threats created by the changed piece.
-        Bitboard attacked = (pieceType == PAWN
-                                 ? getPawnAttacks(square, Color[piece])
-                                 : pieceAttacks(pieceType, square, occupancy))
-                            & occupancy & ~kings;
+        Bitboard attacked = pieceType == PAWN
+                          ? getPawnAttacks(square, Color[piece]) & (bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR])
+                          : pieceAttacks(pieceType, square, occupancy) & occupancy & ~kings;
 
         while (attacked)
         {
@@ -229,9 +232,12 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
         }
 
         // Non slider threats against the changed piece. (we don't have to care about discovered or blocked threats)
-        Bitboard attackers = (getPawnAttacks(square, BLACK) & bitboards[WP])
-                           | (getPawnAttacks(square, WHITE) & bitboards[BP])
-                           | (getKnightAttacks(square) & (bitboards[WN] | bitboards[BN]));
+        Bitboard attackers = getKnightAttacks(square) & (bitboards[WN] | bitboards[BN]);
+
+        // Pre filter invalid pawn attacks based on the target map
+        if (TargetMap[PAWN][pieceType] >= 0)
+            attackers |= (getPawnAttacks(square, BLACK) & bitboards[WP]) |
+                         (getPawnAttacks(square, WHITE) & bitboards[BP]);
 
         while (attackers)
         {
@@ -329,10 +335,9 @@ void NNUE::recordPieceRemovedThreats(const Position *pos, const int piece, const
     if (pieceType != KING)
     {
         // Remove all threats that were made by the removed piece.
-        Bitboard attacked = (pieceType == PAWN
-                                 ? getPawnAttacks(square, Color[piece])
-                                 : pieceAttacks(pieceType, square, occupancy))
-                            & occupancy & ~kings;
+        Bitboard attacked = pieceType == PAWN
+                          ? getPawnAttacks(square, Color[piece]) & (bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR])
+                          : pieceAttacks(pieceType, square, occupancy) & occupancy & ~kings;
 
         while (attacked)
         {
@@ -344,10 +349,13 @@ void NNUE::recordPieceRemovedThreats(const Position *pos, const int piece, const
                 static_cast<uint8_t>(to)};
         }
 
-        // Remove pawn and knight threats against the removed piece.
-        Bitboard attackers = (getPawnAttacks(square, BLACK) & bitboards[WP])
-                           | (getPawnAttacks(square, WHITE) & bitboards[BP])
-                           | (getKnightAttacks(square) & (bitboards[WN] | bitboards[BN]));
+        // Non slider threats against the changed piece. (we don't have to care about discovered or blocked threats)
+        Bitboard attackers = getKnightAttacks(square) & (bitboards[WN] | bitboards[BN]);
+
+        // Pre filter invalid pawn attacks based on the target map
+        if (TargetMap[PAWN][pieceType] >= 0)
+            attackers |= (getPawnAttacks(square, BLACK) & bitboards[WP]) |
+                         (getPawnAttacks(square, WHITE) & bitboards[BP]);
 
         while (attackers)
         {
