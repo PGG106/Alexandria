@@ -42,10 +42,14 @@ void AddPiece(const int piece, const int to, Position* pos) {
 
 void ClearPieceNNUE(const int piece, const int from, Position* pos) {
     ClearPiece(piece, from, pos);
+    auto &psqt = pos->psqtAccumulator();
+    psqt.removed[psqt.removedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(from)};
     NNUE::recordPieceRemovedThreats(pos, piece, from, pos->threatAccumulator());
 }
 
 void AddPieceNNUE(const int piece, const int to, Position* pos) {
+    auto &psqt = pos->psqtAccumulator();
+    psqt.added[psqt.addedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(to)};
     NNUE::recordPieceAddedThreats(pos, piece, to, pos->threatAccumulator());
     AddPiece(piece, to, pos);
 }
@@ -213,6 +217,7 @@ void MakeMove(const Move move, Position* pos, std::vector<ZobristKey>& keyHistor
         pos->history.push(pos->state());
     }
 
+    pos->psqtAccumulator().reset(!UPDATE);
     pos->threatAccumulator().reset(!UPDATE);
 
     // Store position key in the array of searched position
@@ -254,6 +259,10 @@ void MakeMove(const Move move, Position* pos, std::vector<ZobristKey>& keyHistor
     // Update pinmasks and checkers
     UpdatePinsAndCheckers(pos);
 
+    // Each king square has a distinct PSQT bucket and mirror combination.
+    if (GetPieceType(Piece(move)) == KING && From(move) != To(move))
+        pos->psqtAccumulator().needsRefresh[Color[Piece(move)]] = true;
+
     if (GetPieceType(Piece(move)) == KING && (get_file[From(move)] > 3) != (get_file[To(move)] > 3))
         pos->threatAccumulator().needsRefresh[Color[Piece(move)]] = true;
 
@@ -272,7 +281,8 @@ void UnmakeMove(Position* pos, std::vector<ZobristKey>& keyHistory) {
 void MakeNullMove(Position* pos, std::vector<ZobristKey>& keyHistory) {
     pos->history.push(pos->state());
 
-    // A null move changes no piece, so the parent's threat values carry over untouched
+    // A null move changes no pieces, so both accumulators inherit the parent values.
+    pos->psqtAccumulator().reset(false);
     pos->threatAccumulator().reset(false);
 
     // Store position key in the array of searched position
