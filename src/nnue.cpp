@@ -162,11 +162,8 @@ int NNUE::getThreatFeatures(const BoardState &state, int side, bool flip, uint16
     const Bitboard occ = state.occupancies[WHITE] | state.occupancies[BLACK];
     // filter kings from the targets beforehand, as they aren't valid threat targets
     const Bitboard kings = state.bitboards[WK] | state.bitboards[BK];
-<<<<<<< HEAD
     const Bitboard pawnTargets = state.bitboards[WN] | state.bitboards[BN]
                                | state.bitboards[WR] | state.bitboards[BR];
-=======
->>>>>>> 11609c7 (Get Threats per side instead of always getting both)
 
     for (int piece = WP; piece <= BK; ++piece)
     {
@@ -207,6 +204,8 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
     // filter kings from the targets beforehand, as they aren't valid threat targets
     const Bitboard kings = getPieceBB(pos, KING);
     const int pieceType = PieceType[piece];
+    Bitboard diagonal = getBishopAttacks(square, occupancy);
+    Bitboard orthogonal = getRookAttacks(square, occupancy);
 
     ThreatDelta *created = accumulator.added;
     int &createdCount = accumulator.addedCount;
@@ -217,9 +216,16 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
     if (pieceType != KING)
     {
         // Add all the new threats created by the changed piece.
-        Bitboard attacked = pieceType == PAWN
-                          ? getPawnAttacks(square, Color[piece]) & (bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR])
-                          : pieceAttacks(pieceType, square, occupancy) & occupancy & ~kings;
+        const Bitboard targets = pieceType == PAWN
+                               ? bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR]
+                               : occupancy & ~kings;
+
+        Bitboard attacked = (pieceType == BISHOP ? diagonal
+                           : pieceType == ROOK   ? orthogonal
+                           : pieceType == QUEEN  ? diagonal | orthogonal
+                           : pieceType == KNIGHT ? getKnightAttacks(square)
+                                                 : getPawnAttacks(square, Color[piece]))
+                          & targets;
 
         while (attacked)
         {
@@ -256,8 +262,7 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
     const Bitboard rooks = bitboards[WR] | bitboards[BR];
 
     // Find every bishop or queen that reaches the empty focus square.
-    Bitboard diagonal = getBishopAttacks(square, occupancy)
-                      & (bishops | queens);
+    diagonal &= bishops | queens;
                       
     while (diagonal)
     {
@@ -289,8 +294,7 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
     }
 
     // Repeat the same incoming/blocking calculation for rooks and queens.
-    Bitboard orthogonal = getRookAttacks(square, occupancy)
-                        & (rooks | queens);
+    orthogonal &= rooks | queens;
     while (orthogonal)
     {
         const int from = popLsb(orthogonal);
@@ -325,6 +329,8 @@ void NNUE::recordPieceRemovedThreats(const Position *pos, const int piece, const
     const Bitboard occupancy = pos->Occupancy(BOTH);
     const Bitboard kings = getPieceBB(pos, KING);
     const int pieceType = PieceType[piece];
+    Bitboard diagonal = getBishopAttacks(square, occupancy);
+    Bitboard orthogonal = getRookAttacks(square, occupancy);
 
     ThreatDelta *destroyed = accumulator.removed;
     int &destroyedCount = accumulator.removedCount;
@@ -335,9 +341,16 @@ void NNUE::recordPieceRemovedThreats(const Position *pos, const int piece, const
     if (pieceType != KING)
     {
         // Remove all threats that were made by the removed piece.
-        Bitboard attacked = pieceType == PAWN
-                          ? getPawnAttacks(square, Color[piece]) & (bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR])
-                          : pieceAttacks(pieceType, square, occupancy) & occupancy & ~kings;
+        const Bitboard targets = pieceType == PAWN
+                               ? bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR]
+                               : occupancy & ~kings;
+
+        Bitboard attacked = (pieceType == BISHOP ? diagonal
+                           : pieceType == ROOK   ? orthogonal
+                           : pieceType == QUEEN  ? diagonal | orthogonal
+                           : pieceType == KNIGHT ? getKnightAttacks(square)
+                                                 : getPawnAttacks(square, Color[piece]))
+                          & targets;
 
         while (attacked)
         {
@@ -372,8 +385,7 @@ void NNUE::recordPieceRemovedThreats(const Position *pos, const int piece, const
     const Bitboard queens = bitboards[WQ] | bitboards[BQ];
 
     // Find every bishop or queen that reached the removed piece.
-    Bitboard diagonal = getBishopAttacks(square, occupancy)
-                      & (bitboards[WB] | bitboards[BB] | queens);
+    diagonal &= bitboards[WB] | bitboards[BB] | queens;
     while (diagonal)
     {
         const int from = popLsb(diagonal);
@@ -403,8 +415,7 @@ void NNUE::recordPieceRemovedThreats(const Position *pos, const int piece, const
     }
 
     // Repeat the same destroyed/uncovered calculation for rooks and queens.
-    Bitboard orthogonal = getRookAttacks(square, occupancy)
-                        & (bitboards[WR] | bitboards[BR] | queens);
+    orthogonal &= bitboards[WR] | bitboards[BR] | queens;
     while (orthogonal)
     {
         const int from = popLsb(orthogonal);
