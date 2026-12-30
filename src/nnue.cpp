@@ -196,8 +196,9 @@ int NNUE::getThreatFeatures(const BoardState &state, int side, bool flip, uint16
     return count;
 }
 
-void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const int square,
-                                   ThreatAccumulator &accumulator)
+template <bool Add>
+void NNUE::recordPieceThreats(const Position *pos, const int piece, const int square,
+                              ThreatAccumulator &accumulator)
 {
     const Bitboard *bitboards = pos->state().bitboards;
     const Bitboard occupancy = pos->Occupancy(BOTH);
@@ -207,15 +208,16 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
     Bitboard diagonal = getBishopAttacks(square, occupancy);
     Bitboard orthogonal = getRookAttacks(square, occupancy);
 
-    ThreatDelta *created = accumulator.added;
-    int &createdCount = accumulator.addedCount;
-    ThreatDelta *blocked = accumulator.removed;
-    int &blockedCount = accumulator.removedCount;
+    // Adding a piece blocks attacks through its square. Removing it uncovers them.
+    ThreatDelta *direct = Add ? accumulator.added : accumulator.removed;
+    int &directCount = Add ? accumulator.addedCount : accumulator.removedCount;
+    ThreatDelta *xray = Add ? accumulator.removed : accumulator.added;
+    int &xrayCount = Add ? accumulator.removedCount : accumulator.addedCount;
 
     // Kings don't generate threats so we can skip them
     if (pieceType != KING)
     {
-        // Add all the new threats created by the changed piece.
+        // Record threats created by the changed piece.
         const Bitboard targets = pieceType == PAWN
                                ? bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR]
                                : occupancy & ~kings;
@@ -230,7 +232,7 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
         while (attacked)
         {
             const int to = popLsb(attacked);
-            created[createdCount++] = {
+            direct[directCount++] = {
                 static_cast<uint8_t>(piece),
                 static_cast<uint8_t>(square),
                 static_cast<uint8_t>(pos->PieceOn(to)),
@@ -248,7 +250,7 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
         while (attackers)
         {
             const int from = popLsb(attackers);
-            created[createdCount++] = {
+            direct[directCount++] = {
                 static_cast<uint8_t>(pos->PieceOn(from)),
                 static_cast<uint8_t>(from),
                 static_cast<uint8_t>(piece),
@@ -263,29 +265,28 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
 
     // Find every bishop or queen that reaches the empty focus square.
     diagonal &= bishops | queens;
-                      
+
     while (diagonal)
     {
         const int from = popLsb(diagonal);
         const int slider = pos->PieceOn(from);
 
-        // record the threat from the slider to the added piece
+        // Record the threat from the slider to the changed piece.
         if (pieceType != KING)
-            created[createdCount++] = {
+            direct[directCount++] = {
                 static_cast<uint8_t>(slider),
                 static_cast<uint8_t>(from),
                 static_cast<uint8_t>(piece),
                 static_cast<uint8_t>(square)};
 
-        // figure out what pieces lie behind the piece we added on the same diagonal
+        // Find the piece behind the changed square on the same diagonal.
         const Bitboard behind = getBishopAttacks(from, occupancy)
                               & ~getBishopAttacks(from, occupancy | squareBit)
                               & occupancy & ~kings;
-        // those attacks are not blocked by the newly added piece
         if (behind)
         {
             const int to = GetLsbIndex(behind);
-            blocked[blockedCount++] = {
+            xray[xrayCount++] = {
                 static_cast<uint8_t>(slider),
                 static_cast<uint8_t>(from),
                 static_cast<uint8_t>(pos->PieceOn(to)),
@@ -293,7 +294,7 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
         }
     }
 
-    // Repeat the same incoming/blocking calculation for rooks and queens.
+    // Repeat the same incoming and x-ray calculation for rooks and queens.
     orthogonal &= rooks | queens;
     while (orthogonal)
     {
@@ -301,7 +302,7 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
         const int slider = pos->PieceOn(from);
 
         if (pieceType != KING)
-            created[createdCount++] = {
+            direct[directCount++] = {
                 static_cast<uint8_t>(slider),
                 static_cast<uint8_t>(from),
                 static_cast<uint8_t>(piece),
@@ -313,7 +314,7 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
         if (behind)
         {
             const int to = GetLsbIndex(behind);
-            blocked[blockedCount++] = {
+            xray[xrayCount++] = {
                 static_cast<uint8_t>(slider),
                 static_cast<uint8_t>(from),
                 static_cast<uint8_t>(pos->PieceOn(to)),
@@ -322,126 +323,8 @@ void NNUE::recordPieceAddedThreats(const Position *pos, const int piece, const i
     }
 }
 
-void NNUE::recordPieceRemovedThreats(const Position *pos, const int piece, const int square,
-                                     ThreatAccumulator &accumulator)
-{
-    const Bitboard *bitboards = pos->state().bitboards;
-    const Bitboard occupancy = pos->Occupancy(BOTH);
-    const Bitboard kings = getPieceBB(pos, KING);
-    const int pieceType = PieceType[piece];
-    Bitboard diagonal = getBishopAttacks(square, occupancy);
-    Bitboard orthogonal = getRookAttacks(square, occupancy);
-
-    ThreatDelta *destroyed = accumulator.removed;
-    int &destroyedCount = accumulator.removedCount;
-    ThreatDelta *uncovered = accumulator.added;
-    int &uncoveredCount = accumulator.addedCount;
-
-    // Kings don't generate threats so we can skip them.
-    if (pieceType != KING)
-    {
-        // Remove all threats that were made by the removed piece.
-        const Bitboard targets = pieceType == PAWN
-                               ? bitboards[WN] | bitboards[BN] | bitboards[WR] | bitboards[BR]
-                               : occupancy & ~kings;
-
-        Bitboard attacked = (pieceType == BISHOP ? diagonal
-                           : pieceType == ROOK   ? orthogonal
-                           : pieceType == QUEEN  ? diagonal | orthogonal
-                           : pieceType == KNIGHT ? getKnightAttacks(square)
-                                                 : getPawnAttacks(square, Color[piece]))
-                          & targets;
-
-        while (attacked)
-        {
-            const int to = popLsb(attacked);
-            destroyed[destroyedCount++] = {
-                static_cast<uint8_t>(piece),
-                static_cast<uint8_t>(square),
-                static_cast<uint8_t>(pos->PieceOn(to)),
-                static_cast<uint8_t>(to)};
-        }
-
-        // Non slider threats against the changed piece. (we don't have to care about discovered or blocked threats)
-        Bitboard attackers = getKnightAttacks(square) & (bitboards[WN] | bitboards[BN]);
-
-        // Pre filter invalid pawn attacks based on the target map
-        if (TargetMap[PAWN][pieceType] >= 0)
-            attackers |= (getPawnAttacks(square, BLACK) & bitboards[WP]) |
-                         (getPawnAttacks(square, WHITE) & bitboards[BP]);
-
-        while (attackers)
-        {
-            const int from = popLsb(attackers);
-            destroyed[destroyedCount++] = {
-                static_cast<uint8_t>(pos->PieceOn(from)),
-                static_cast<uint8_t>(from),
-                static_cast<uint8_t>(piece),
-                static_cast<uint8_t>(square)};
-        }
-    }
-
-    const Bitboard squareBit = 1ULL << square;
-    const Bitboard queens = bitboards[WQ] | bitboards[BQ];
-
-    // Find every bishop or queen that reached the removed piece.
-    diagonal &= bitboards[WB] | bitboards[BB] | queens;
-    while (diagonal)
-    {
-        const int from = popLsb(diagonal);
-        const int slider = pos->PieceOn(from);
-
-        if (pieceType != KING)
-            destroyed[destroyedCount++] = {
-                static_cast<uint8_t>(slider),
-                static_cast<uint8_t>(from),
-                static_cast<uint8_t>(piece),
-                static_cast<uint8_t>(square)};
-
-        // Removing the piece uncovers the slider's threat against the occupied
-        // square behind it.
-        const Bitboard behind = getBishopAttacks(from, occupancy)
-                              & ~getBishopAttacks(from, occupancy | squareBit)
-                              & occupancy & ~kings;
-        if (behind)
-        {
-            const int to = GetLsbIndex(behind);
-            uncovered[uncoveredCount++] = {
-                static_cast<uint8_t>(slider),
-                static_cast<uint8_t>(from),
-                static_cast<uint8_t>(pos->PieceOn(to)),
-                static_cast<uint8_t>(to)};
-        }
-    }
-
-    // Repeat the same destroyed/uncovered calculation for rooks and queens.
-    orthogonal &= bitboards[WR] | bitboards[BR] | queens;
-    while (orthogonal)
-    {
-        const int from = popLsb(orthogonal);
-        const int slider = pos->PieceOn(from);
-
-        if (pieceType != KING)
-            destroyed[destroyedCount++] = {
-                static_cast<uint8_t>(slider),
-                static_cast<uint8_t>(from),
-                static_cast<uint8_t>(piece),
-                static_cast<uint8_t>(square)};
-
-        const Bitboard behind = getRookAttacks(from, occupancy)
-                              & ~getRookAttacks(from, occupancy | squareBit)
-                              & occupancy & ~kings;
-        if (behind)
-        {
-            const int to = GetLsbIndex(behind);
-            uncovered[uncoveredCount++] = {
-                static_cast<uint8_t>(slider),
-                static_cast<uint8_t>(from),
-                static_cast<uint8_t>(pos->PieceOn(to)),
-                static_cast<uint8_t>(to)};
-        }
-    }
-}
+template void NNUE::recordPieceThreats<true>(const Position *, int, int, ThreatAccumulator &);
+template void NNUE::recordPieceThreats<false>(const Position *, int, int, ThreatAccumulator &);
 
 // Collect pairs involving changed pawns; pass all pawns for a full refresh.
 static int getPawnPairFeatures(const Bitboard whitePawns, const Bitboard blackPawns, Bitboard changed,
