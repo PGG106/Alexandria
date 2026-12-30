@@ -153,6 +153,9 @@ struct NNUE {
 
     using FinnyTable = std::array<std::array<std::array<FinnyTableEntry, 2>, INPUT_BUCKETS>, 2>;
 
+    static void refreshPsqt(const Bitboard *bitboards, FinnyTableEntry &cachedEntry, int side, int kingBucket, bool flip);
+    static const PovAccumulator &updatePsqtAccumulator(Position *pos, FinnyTable *FinnyPointer, int side);
+
     static void activateAffine(Position *pos, FinnyTable *FinnyPointer, const ThreatAccumulator &threatAccumulator,
                                uint16_t *base, uint16_t *nnzIndices, int &nnzCount, uint8_t *output);
     static void povActivateAffine(Position *pos, FinnyTable *FinnyPointer, int side, const PovAccumulator &threatValues,
