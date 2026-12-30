@@ -11,6 +11,7 @@
 #include "types.h"
 
 struct Position;
+struct BoardState;
 struct ThreatFeatures;
 // Net arch: (768xINPUT_BUCKETS + THREAT_INPUTS -> L1_SIZE)x2 ->16-> 32 -> 1xOUTPUT_BUCKETS
 constexpr bool MERGE_KING_PLANES = false;
@@ -113,6 +114,12 @@ struct NNUE {
 
         bool computed[2] = {};
         bool needsRefresh[2] = {};
+
+        void reset(bool refresh) {
+            addedCount = removedCount = 0;
+            computed[WHITE] = computed[BLACK] = false;
+            needsRefresh[WHITE] = needsRefresh[BLACK] = refresh;
+        }
     };
 
     struct alignas(64) FinnyTableEntry {
@@ -140,7 +147,7 @@ struct NNUE {
     static void init();
     static size_t getPsqtIndex(const int piece, const int square, const int side, const int bucket, const bool flip);
     static int getThreatIndex(int attacker, int victim, Square from, Square to, int perspective, bool flip);
-    static ThreatFeatures getThreatFeatures(const Position *pos);
+    static ThreatFeatures getThreatFeatures(const BoardState &state);
 
     static void recordPieceAddedThreats(const Position *pos, int piece, int square, ThreatAccumulator &accumulator);
     static void recordPieceRemovedThreats(const Position *pos, int piece, int square, ThreatAccumulator &accumulator);
