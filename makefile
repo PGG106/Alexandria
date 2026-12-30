@@ -5,7 +5,7 @@ EVALFILE_PROCESSED = processed.net
 CXX         := g++
 TARGET      := Alexandria
 WARNINGS     = -Wall -Wcast-qual -Wextra -Wshadow -Wdouble-promotion -Wformat=2 -Wnull-dereference -Wlogical-op -Wold-style-cast -Wundef -pedantic
-CXXFLAGS    := -funroll-loops -O3 -flto -flto-partition=one -fno-exceptions -std=c++23 -DNDEBUG $(WARNINGS)
+CXXFLAGS    := -O3 -flto -flto-partition=one -fno-exceptions -std=c++23 -DNDEBUG $(WARNINGS)
 NATIVE       = -march=native
 AVX2FLAGS    = -DUSE_AVX2 -DUSE_SIMD -mavx2 -mbmi -mfma
 BMI2FLAGS    = -DUSE_AVX2 -DUSE_SIMD -DUSE_PEXT -mavx2 -mbmi -mbmi2 -mfma
@@ -18,7 +18,7 @@ TMPDIR = .tmp
 
 # Detect Clang
 ifeq ($(CXX), clang++)
-CXXFLAGS = -funroll-loops -O3 -flto -fuse-ld=lld -fno-exceptions -std=c++23 -DNDEBUG
+CXXFLAGS = -O3 -flto -fuse-ld=lld -fno-exceptions -std=c++23 -DNDEBUG
 endif
 
 # Detect Windows
@@ -93,7 +93,6 @@ ifeq ($(build), x86-64-modern)
 endif
 
 ifeq ($(build), x86-64-avx2)
-	NATIVE    = -march=bdver4 -mno-tbm -mno-sse4a -mno-bmi2
 	ARCH      = -x86-64-avx2
 	CXXFLAGS += $(AVX2FLAGS)
 endif
