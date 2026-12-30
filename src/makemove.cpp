@@ -40,19 +40,19 @@ void AddPiece(const int piece, const int to, Position* pos) {
         HashKey(pos->state().blackNonPawnKey, PieceKeys[piece][to]);
 }
 
-void ClearPieceThreats(const int piece, const int from, Position* pos) {
+void ClearPieceNNUE(const int piece, const int from, Position* pos) {
     ClearPiece(piece, from, pos);
     NNUE::recordPieceRemovedThreats(pos, piece, from, pos->threatAccumulator());
 }
 
-void AddPieceThreats(const int piece, const int to, Position* pos) {
+void AddPieceNNUE(const int piece, const int to, Position* pos) {
     NNUE::recordPieceAddedThreats(pos, piece, to, pos->threatAccumulator());
     AddPiece(piece, to, pos);
 }
 
-void MovePieceThreats(const int piece, const int from, const int to, Position* pos) {
-    ClearPieceThreats(piece, from, pos);
-    AddPieceThreats(piece, to, pos);
+void MovePieceNNUE(const int piece, const int from, const int to, Position* pos) {
+    ClearPieceNNUE(piece, from, pos);
+    AddPieceNNUE(piece, to, pos);
 }
 
 void MovePiece(const int piece, const int from, const int to, Position* pos) {
@@ -87,10 +87,10 @@ void MakeCastle(const Move move, Position* pos) {
     const Square rookTargetSquare = pos->side == WHITE ? kingSide ? f1 : d1 : kingSide ? f8 : d8;
 
     // Move both pieces after clearing their original squares, which handles overlapping Chess960 paths.
-    ClearPieceThreats(piece, sourceSquare, pos);
-    ClearPieceThreats(GetPiece(ROOK, pos->side), rookSourceSquare, pos);
-    AddPieceThreats(piece, targetSquare, pos);
-    AddPieceThreats(GetPiece(ROOK, pos->side), rookTargetSquare, pos);
+    ClearPieceNNUE(piece, sourceSquare, pos);
+    ClearPieceNNUE(GetPiece(ROOK, pos->side), rookSourceSquare, pos);
+    AddPieceNNUE(piece, targetSquare, pos);
+    AddPieceNNUE(GetPiece(ROOK, pos->side), rookTargetSquare, pos);
     resetEpSquare(pos);
     UpdateCastlingPerms(pos, sourceSquare, targetSquare);
 }
@@ -106,12 +106,12 @@ void MakeEp(const Move move, Position* pos) {
 
     const int pieceCap = GetPiece(PAWN, pos->side ^ 1);
     const int capturedPieceLocation = targetSquare + SOUTH;
-    ClearPieceThreats(pieceCap, capturedPieceLocation, pos);
+    ClearPieceNNUE(pieceCap, capturedPieceLocation, pos);
 
     // Remove the piece fom the square it moved from
-    ClearPieceThreats(piece, sourceSquare, pos);
+    ClearPieceNNUE(piece, sourceSquare, pos);
     // Set the piece to the destination square
-    AddPieceThreats(piece, targetSquare, pos);
+    AddPieceNNUE(piece, targetSquare, pos);
 
     // Reset EP square
     assert(pos->getEpSquare() != no_sq);
@@ -128,16 +128,16 @@ void MakePromo(const Move move, Position* pos, const bool capture) {
     const int piece = Piece(move);
     const int promotedPiece = GetPiece(getPromotedPiecetype(move), pos->side);
     // Remove the piece fom the square it moved from
-    ClearPieceThreats(piece, sourceSquare, pos);
+    ClearPieceNNUE(piece, sourceSquare, pos);
 
     if(capture){
         const int pieceCap = pos->PieceOn(targetSquare);
         assert(pieceCap != EMPTY);
         assert(GetPieceType(pieceCap) != KING);
-        ClearPieceThreats(pieceCap, targetSquare, pos);
+        ClearPieceNNUE(pieceCap, targetSquare, pos);
     }
     // Set the piece to the destination square, if it was a promotion we directly set the promoted piece
-    AddPieceThreats(promotedPiece , targetSquare, pos);
+    AddPieceNNUE(promotedPiece , targetSquare, pos);
 
     resetEpSquare(pos);
 
@@ -154,7 +154,7 @@ void MakeQuiet(const Move move, Position* pos) {
     if (GetPieceType(piece) == PAWN)
         pos->state().fiftyMove = 0;
 
-    MovePieceThreats(piece,sourceSquare,targetSquare,pos);
+    MovePieceNNUE(piece,sourceSquare,targetSquare,pos);
 
     resetEpSquare(pos);
 
@@ -172,9 +172,9 @@ void MakeCapture(const Move move, Position* pos) {
     const int pieceCap = pos->PieceOn(targetSquare);
     assert(pieceCap != EMPTY);
     assert(GetPieceType(pieceCap) != KING);
-    ClearPieceThreats(pieceCap, targetSquare, pos);
+    ClearPieceNNUE(pieceCap, targetSquare, pos);
 
-    MovePieceThreats(piece, sourceSquare, targetSquare, pos);
+    MovePieceNNUE(piece, sourceSquare, targetSquare, pos);
 
     resetEpSquare(pos);
 
@@ -189,7 +189,7 @@ void MakeDP(const Move move, Position* pos)
     const Square targetSquare = To(move);
     const int piece = Piece(move);
 
-    MovePieceThreats(piece,sourceSquare,targetSquare, pos);
+    MovePieceNNUE(piece,sourceSquare,targetSquare, pos);
 
     resetEpSquare(pos);
 
