@@ -156,15 +156,15 @@ void NNUE::init()
 }
 
 // get the threat features for the given position
-ThreatFeatures NNUE::getThreatFeatures(const Position *pos)
+ThreatFeatures NNUE::getThreatFeatures(const BoardState &state)
 {
     ThreatFeatures result;
-    const Bitboard occ = pos->Occupancy(BOTH);
+    const Bitboard occ = state.occupancies[WHITE] | state.occupancies[BLACK];
     // filter kings from the targets beforehand, as they aren't valid threat targets
-    const auto kings = getPieceBB(pos, KING);
+    const Bitboard kings = state.bitboards[WK] | state.bitboards[BK];
     const bool flip[2] = {
-        get_file[KingSQ(pos, WHITE)] > 3,
-        get_file[KingSQ(pos, BLACK)] > 3};
+        get_file[GetLsbIndex(state.bitboards[WK])] > 3,
+        get_file[GetLsbIndex(state.bitboards[BK])] > 3};
 
     for (int piece = WP; piece <= BK; ++piece)
     {
@@ -173,7 +173,7 @@ ThreatFeatures NNUE::getThreatFeatures(const Position *pos)
             continue;
 
         const int attackerColor = Color[piece];
-        Bitboard attackingPieces = pos->state().bitboards[piece];
+        Bitboard attackingPieces = state.bitboards[piece];
 
         while (attackingPieces)
         {
@@ -187,7 +187,7 @@ ThreatFeatures NNUE::getThreatFeatures(const Position *pos)
             while (targets)
             {
                 const Square to = popLsb(targets);
-                const int victim = pos->PieceOn(to);
+                const int victim = state.pieces[to];
                 const int targetType = PieceType[victim];
 
                 if (TargetMap[attackerType][targetType] < 0)
@@ -490,13 +490,12 @@ void NNUE::updateThreatAccumulators(Position *pos)
         if (!pos->threatAccumulators[ply].computed[side])
         {
             ThreatAccumulator &accumulator = pos->threatAccumulators[ply];
-            pos->history.head = ply;
-            ThreatFeatures threats = getThreatFeatures(pos);
-            pos->history.head = head;
+            const BoardState &state = pos->history.boardStateHistory[ply];
+            ThreatFeatures threats = getThreatFeatures(state);
 
             uint16_t *indices = threats.indices[side];
             int count = threats.count[side];
-            const Bitboard *bitboards = pos->history.boardStateHistory[ply].bitboards;
+            const Bitboard *bitboards = state.bitboards;
             count += getPawnPairFeatures(bitboards[WP], bitboards[BP], bitboards[WP] | bitboards[BP],
                                         side, flip, indices + count);
 
@@ -612,23 +611,15 @@ void NNUE::updateThreatAccumulators(Position *pos)
     }
 }
 
-// does FT activate for one pov at a time
-void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, const int side,
-                             const PovAccumulator &threatValues, uint16_t *base,
-                             uint16_t *nnzIndices, int &nnzCount, uint8_t *output)
+void NNUE::refreshPsqt(const Bitboard *bitboards, FinnyTableEntry &cachedEntry, int side, int kingBucket, bool flip)
 {
-    const int kingSq = KingSQ(pos, side);
-    const bool flip = get_file[kingSq] > 3;
-    const int kingBucket = getBucket(kingSq, side);
-    FinnyTableEntry &cachedEntry = (*FinnyPointer)[side][kingBucket][flip];
-
     size_t add[32], remove[32]; // Max add or remove is 32 unless illegal position
     size_t addCnt = 0, removeCnt = 0;
 
     for (int piece = WP; piece <= BK; piece++)
     {
-        Bitboard added = pos->state().bitboards[piece] & ~cachedEntry.occupancies[piece];
-        Bitboard removed = cachedEntry.occupancies[piece] & ~pos->state().bitboards[piece];
+        Bitboard added = bitboards[piece] & ~cachedEntry.occupancies[piece];
+        Bitboard removed = cachedEntry.occupancies[piece] & ~bitboards[piece];
         while (added)
         {
             int square = popLsb(added);
@@ -641,24 +632,18 @@ void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, cons
             remove[removeCnt++] = getPsqtIndex(piece, square, side, kingBucket, flip);
         }
 
-        cachedEntry.occupancies[piece] = pos->state().bitboards[piece];
+        cachedEntry.occupancies[piece] = bitboards[piece];
     }
 
     NNUE::PovAccumulator &accumCache = cachedEntry.accumCache;
 
 #if defined(USE_SIMD)
 
-    // Prefer 8 registers, reducing the tile to divide the accumulator half exactly.
     constexpr int NUM_REGI = std::gcd(8, (L1_SIZE / 2) / FT_CHUNK_SIZE);
     static_assert(NUM_REGI % 2 == 0 && (L1_SIZE / 2) % (NUM_REGI * FT_CHUNK_SIZE) == 0);
 
-    const vepi16 Zero = vec_zero_epi16();
-    const vepi16 One = vec_set1_epi16(FT_QUANT);
-    const v128i LookupIncr = vec128_set1_epi16(8);
-
     const size_t minCnt = std::min(addCnt, removeCnt);
 
-    v128i baseVec = vec128_loadu_epi16(reinterpret_cast<const v128i *>(base));
     for (int b = 0; b < L1_SIZE / 2; b += NUM_REGI * FT_CHUNK_SIZE)
     {
 
@@ -715,13 +700,106 @@ void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, cons
             accPtr0[j] = acc0[j];
             accPtr1[j] = acc1[j];
         }
+    }
+#else
+    for (size_t i = 0; i < addCnt; ++i)
+        for (int j = 0; j < L1_SIZE; ++j)
+            accumCache[j] += net->FTWeights[add[i] + j];
+    for (size_t i = 0; i < removeCnt; ++i)
+        for (int j = 0; j < L1_SIZE; ++j)
+            accumCache[j] -= net->FTWeights[remove[i] + j];
+#endif
+}
 
+const NNUE::PovAccumulator &NNUE::updatePsqtAccumulator(Position *pos, FinnyTable *FinnyPointer, const int side)
+{
+    const int head = pos->history.head;
+    auto &stack = pos->psqtAccumulators;
+    if (stack[head].computed[side])
+        return stack[head].values[side];
+
+    int ply = head;
+    while (ply > 0 && !stack[ply].computed[side] && !stack[ply].needsRefresh[side])
+        --ply;
+
+    const int kingSq = KingSQ(pos, side);
+    const bool flip = get_file[kingSq] > 3;
+    const int kingBucket = getBucket(kingSq, side);
+    if (!stack[ply].computed[side])
+    {
+        FinnyTableEntry &entry = (*FinnyPointer)[side][kingBucket][flip];
+        refreshPsqt(pos->history.boardStateHistory[ply].bitboards, entry, side, kingBucket, flip);
+        stack[ply].values[side] = entry.accumCache;
+        stack[ply].computed[side] = true;
+    }
+
+    const auto row = [&](PsqtDelta delta) {
+        return &net->FTWeights[getPsqtIndex(delta.piece, delta.square, side, kingBucket, flip)];
+    };
+    for (++ply; ply <= head; ++ply)
+    {
+        PsqtAccumulator &acc = stack[ply];
+        const auto &src = stack[ply - 1].values[side];
+        auto &dst = acc.values[side];
+        if (!acc.addedCount)
+        {
+            dst = src;
+            acc.computed[side] = true;
+            continue;
+        }
+
+        const int16_t *add = row(acc.added[0]);
+        const int16_t *sub = row(acc.removed[0]);
+        if (acc.removedCount == 1)
+            for (int i = 0; i < L1_SIZE; ++i)
+                dst[i] = src[i] + add[i] - sub[i];
+        else if (acc.addedCount == 1)
+        {
+            const int16_t *sub2 = row(acc.removed[1]);
+            for (int i = 0; i < L1_SIZE; ++i)
+                dst[i] = src[i] + add[i] - sub[i] - sub2[i];
+        }
+        else
+        {
+            const int16_t *add2 = row(acc.added[1]);
+            const int16_t *sub2 = row(acc.removed[1]);
+            for (int i = 0; i < L1_SIZE; ++i)
+                dst[i] = src[i] + add[i] - sub[i] + add2[i] - sub2[i];
+        }
+        acc.computed[side] = true;
+    }
+    return stack[head].values[side];
+}
+
+// does FT activate for one pov at a time
+void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, const int side,
+                             const PovAccumulator &threatValues, uint16_t *base,
+                             uint16_t *nnzIndices, int &nnzCount, uint8_t *output)
+{
+    const PovAccumulator &accumCache = updatePsqtAccumulator(pos, FinnyPointer, side);
+
+#if defined(USE_SIMD)
+
+    // Prefer 8 registers, reducing the tile to divide the accumulator half exactly.
+    constexpr int NUM_REGI = std::gcd(8, (L1_SIZE / 2) / FT_CHUNK_SIZE);
+    static_assert(NUM_REGI % 2 == 0 && (L1_SIZE / 2) % (NUM_REGI * FT_CHUNK_SIZE) == 0);
+
+    const vepi16 Zero = vec_zero_epi16();
+    const vepi16 One = vec_set1_epi16(FT_QUANT);
+    const v128i LookupIncr = vec128_set1_epi16(8);
+
+    v128i baseVec = vec128_loadu_epi16(reinterpret_cast<const v128i *>(base));
+    for (int b = 0; b < L1_SIZE / 2; b += NUM_REGI * FT_CHUNK_SIZE)
+    {
+        const vepi16 *psqt0 = reinterpret_cast<const vepi16 *>(&accumCache[b]);
+        const vepi16 *psqt1 = reinterpret_cast<const vepi16 *>(&accumCache[b + L1_SIZE / 2]);
+        vepi16 acc0[NUM_REGI], acc1[NUM_REGI];
         const vepi16 *threat0 = reinterpret_cast<const vepi16 *>(&threatValues[b]);
         const vepi16 *threat1 = reinterpret_cast<const vepi16 *>(&threatValues[b + L1_SIZE / 2]);
         for (int j = 0; j < NUM_REGI; ++j)
         {
-            acc0[j] = vec_add_epi16(acc0[j], threat0[j]);
-            acc1[j] = vec_add_epi16(acc1[j], threat1[j]);
+            acc0[j] = vec_add_epi16(psqt0[j], threat0[j]);
+            acc1[j] = vec_add_epi16(psqt1[j], threat1[j]);
         }
 
         for (int i = 0; i < NUM_REGI; i += 2)
@@ -774,36 +852,6 @@ void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, cons
     vec128_storeu_epi16(reinterpret_cast<v128i *>(base), baseVec);
 
 #else
-    const size_t minCnt = std::min(addCnt, removeCnt);
-
-    for (size_t i = 0; i < minCnt; ++i)
-    {
-        const auto added = add[i];
-        const auto removed = remove[i];
-        for (int j = 0; j < L1_SIZE; ++j)
-        {
-            accumCache[j] += net->FTWeights[added + j] - net->FTWeights[removed + j];
-        }
-    }
-
-    for (size_t i = minCnt; i < addCnt; ++i)
-    {
-        const auto added = add[i];
-        for (int j = 0; j < L1_SIZE; ++j)
-        {
-            accumCache[j] += net->FTWeights[added + j];
-        }
-    }
-
-    for (size_t i = minCnt; i < removeCnt; ++i)
-    {
-        const auto removed = remove[i];
-        for (int j = 0; j < L1_SIZE; ++j)
-        {
-            accumCache[j] -= net->FTWeights[removed + j];
-        }
-    }
-
     for (int i = 0; i < L1_SIZE / 2; ++i)
     {
         const int32_t value0 = accumCache[i] + threatValues[i];

@@ -40,19 +40,23 @@ void AddPiece(const int piece, const int to, Position* pos) {
         HashKey(pos->state().blackNonPawnKey, PieceKeys[piece][to]);
 }
 
-void ClearPieceThreats(const int piece, const int from, Position* pos) {
+void ClearPieceNNUE(const int piece, const int from, Position* pos) {
     ClearPiece(piece, from, pos);
+    auto &psqt = pos->psqtAccumulator();
+    psqt.removed[psqt.removedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(from)};
     NNUE::recordPieceRemovedThreats(pos, piece, from, pos->threatAccumulator());
 }
 
-void AddPieceThreats(const int piece, const int to, Position* pos) {
+void AddPieceNNUE(const int piece, const int to, Position* pos) {
+    auto &psqt = pos->psqtAccumulator();
+    psqt.added[psqt.addedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(to)};
     NNUE::recordPieceAddedThreats(pos, piece, to, pos->threatAccumulator());
     AddPiece(piece, to, pos);
 }
 
-void MovePieceThreats(const int piece, const int from, const int to, Position* pos) {
-    ClearPieceThreats(piece, from, pos);
-    AddPieceThreats(piece, to, pos);
+void MovePieceNNUE(const int piece, const int from, const int to, Position* pos) {
+    ClearPieceNNUE(piece, from, pos);
+    AddPieceNNUE(piece, to, pos);
 }
 
 void MovePiece(const int piece, const int from, const int to, Position* pos) {
@@ -87,10 +91,10 @@ void MakeCastle(const Move move, Position* pos) {
     const Square rookTargetSquare = pos->side == WHITE ? kingSide ? f1 : d1 : kingSide ? f8 : d8;
 
     // Move both pieces after clearing their original squares, which handles overlapping Chess960 paths.
-    ClearPieceThreats(piece, sourceSquare, pos);
-    ClearPieceThreats(GetPiece(ROOK, pos->side), rookSourceSquare, pos);
-    AddPieceThreats(piece, targetSquare, pos);
-    AddPieceThreats(GetPiece(ROOK, pos->side), rookTargetSquare, pos);
+    ClearPieceNNUE(piece, sourceSquare, pos);
+    ClearPieceNNUE(GetPiece(ROOK, pos->side), rookSourceSquare, pos);
+    AddPieceNNUE(piece, targetSquare, pos);
+    AddPieceNNUE(GetPiece(ROOK, pos->side), rookTargetSquare, pos);
     resetEpSquare(pos);
     UpdateCastlingPerms(pos, sourceSquare, targetSquare);
 }
@@ -106,12 +110,12 @@ void MakeEp(const Move move, Position* pos) {
 
     const int pieceCap = GetPiece(PAWN, pos->side ^ 1);
     const int capturedPieceLocation = targetSquare + SOUTH;
-    ClearPieceThreats(pieceCap, capturedPieceLocation, pos);
+    ClearPieceNNUE(pieceCap, capturedPieceLocation, pos);
 
     // Remove the piece fom the square it moved from
-    ClearPieceThreats(piece, sourceSquare, pos);
+    ClearPieceNNUE(piece, sourceSquare, pos);
     // Set the piece to the destination square
-    AddPieceThreats(piece, targetSquare, pos);
+    AddPieceNNUE(piece, targetSquare, pos);
 
     // Reset EP square
     assert(pos->getEpSquare() != no_sq);
@@ -128,16 +132,16 @@ void MakePromo(const Move move, Position* pos, const bool capture) {
     const int piece = Piece(move);
     const int promotedPiece = GetPiece(getPromotedPiecetype(move), pos->side);
     // Remove the piece fom the square it moved from
-    ClearPieceThreats(piece, sourceSquare, pos);
+    ClearPieceNNUE(piece, sourceSquare, pos);
 
     if(capture){
         const int pieceCap = pos->PieceOn(targetSquare);
         assert(pieceCap != EMPTY);
         assert(GetPieceType(pieceCap) != KING);
-        ClearPieceThreats(pieceCap, targetSquare, pos);
+        ClearPieceNNUE(pieceCap, targetSquare, pos);
     }
     // Set the piece to the destination square, if it was a promotion we directly set the promoted piece
-    AddPieceThreats(promotedPiece , targetSquare, pos);
+    AddPieceNNUE(promotedPiece , targetSquare, pos);
 
     resetEpSquare(pos);
 
@@ -154,7 +158,7 @@ void MakeQuiet(const Move move, Position* pos) {
     if (GetPieceType(piece) == PAWN)
         pos->state().fiftyMove = 0;
 
-    MovePieceThreats(piece,sourceSquare,targetSquare,pos);
+    MovePieceNNUE(piece,sourceSquare,targetSquare,pos);
 
     resetEpSquare(pos);
 
@@ -172,9 +176,9 @@ void MakeCapture(const Move move, Position* pos) {
     const int pieceCap = pos->PieceOn(targetSquare);
     assert(pieceCap != EMPTY);
     assert(GetPieceType(pieceCap) != KING);
-    ClearPieceThreats(pieceCap, targetSquare, pos);
+    ClearPieceNNUE(pieceCap, targetSquare, pos);
 
-    MovePieceThreats(piece, sourceSquare, targetSquare, pos);
+    MovePieceNNUE(piece, sourceSquare, targetSquare, pos);
 
     resetEpSquare(pos);
 
@@ -189,7 +193,7 @@ void MakeDP(const Move move, Position* pos)
     const Square targetSquare = To(move);
     const int piece = Piece(move);
 
-    MovePieceThreats(piece,sourceSquare,targetSquare, pos);
+    MovePieceNNUE(piece,sourceSquare,targetSquare, pos);
 
     resetEpSquare(pos);
 
@@ -213,11 +217,8 @@ void MakeMove(const Move move, Position* pos, std::vector<ZobristKey>& keyHistor
         pos->history.push(pos->state());
     }
 
-    NNUE::ThreatAccumulator &threatAccumulator = pos->threatAccumulator();
-    threatAccumulator.addedCount = threatAccumulator.removedCount = 0;
-    threatAccumulator.computed[WHITE] = threatAccumulator.computed[BLACK] = false;
-    if constexpr (UPDATE)
-        threatAccumulator.needsRefresh[WHITE] = threatAccumulator.needsRefresh[BLACK] = false;
+    pos->psqtAccumulator().reset(!UPDATE);
+    pos->threatAccumulator().reset(!UPDATE);
 
     // Store position key in the array of searched position
     keyHistory.emplace_back(pos->getPoskey());
@@ -258,8 +259,12 @@ void MakeMove(const Move move, Position* pos, std::vector<ZobristKey>& keyHistor
     // Update pinmasks and checkers
     UpdatePinsAndCheckers(pos);
 
+    // Each king square has a distinct PSQT bucket and mirror combination.
+    if (GetPieceType(Piece(move)) == KING && From(move) != To(move))
+        pos->psqtAccumulator().needsRefresh[Color[Piece(move)]] = true;
+
     if (GetPieceType(Piece(move)) == KING && (get_file[From(move)] > 3) != (get_file[To(move)] > 3))
-        threatAccumulator.needsRefresh[Color[Piece(move)]] = true;
+        pos->threatAccumulator().needsRefresh[Color[Piece(move)]] = true;
 
     // Make sure a freshly generated zobrist key matches the one we are incrementally updating
     assert(pos->getPoskey() == GeneratePosKey(pos));
@@ -276,11 +281,9 @@ void UnmakeMove(Position* pos, std::vector<ZobristKey>& keyHistory) {
 void MakeNullMove(Position* pos, std::vector<ZobristKey>& keyHistory) {
     pos->history.push(pos->state());
 
-    // A null move changes no piece, so the parent's threat values carry over untouched
-    NNUE::ThreatAccumulator &threatAccumulator = pos->threatAccumulator();
-    threatAccumulator.addedCount = threatAccumulator.removedCount = 0;
-    threatAccumulator.computed[WHITE] = threatAccumulator.computed[BLACK] = false;
-    threatAccumulator.needsRefresh[WHITE] = threatAccumulator.needsRefresh[BLACK] = false;
+    // A null move changes no pieces, so both accumulators inherit the parent values.
+    pos->psqtAccumulator().reset(false);
+    pos->threatAccumulator().reset(false);
 
     // Store position key in the array of searched position
     keyHistory.emplace_back(pos->getPoskey());
