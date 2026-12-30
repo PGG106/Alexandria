@@ -776,34 +776,7 @@ void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, cons
                              const PovAccumulator &threatValues, uint16_t *base,
                              uint16_t *nnzIndices, int &nnzCount, uint8_t *output)
 {
-    const int kingSq = KingSQ(pos, side);
-    const bool flip = get_file[kingSq] > 3;
-    const int kingBucket = getBucket(kingSq, side);
-    FinnyTableEntry &cachedEntry = (*FinnyPointer)[side][kingBucket][flip];
-
-    size_t add[32], remove[32]; // Max add or remove is 32 unless illegal position
-    size_t addCnt = 0, removeCnt = 0;
-
-    for (int piece = WP; piece <= BK; piece++)
-    {
-        Bitboard added = pos->state().bitboards[piece] & ~cachedEntry.occupancies[piece];
-        Bitboard removed = cachedEntry.occupancies[piece] & ~pos->state().bitboards[piece];
-        while (added)
-        {
-            int square = popLsb(added);
-            add[addCnt++] = getPsqtIndex(piece, square, side, kingBucket, flip);
-        }
-
-        while (removed)
-        {
-            int square = popLsb(removed);
-            remove[removeCnt++] = getPsqtIndex(piece, square, side, kingBucket, flip);
-        }
-
-        cachedEntry.occupancies[piece] = pos->state().bitboards[piece];
-    }
-
-    NNUE::PovAccumulator &accumCache = cachedEntry.accumCache;
+    const PovAccumulator &accumCache = updatePsqtAccumulator(pos, FinnyPointer, side);
 
 #if defined(USE_SIMD)
 
@@ -815,72 +788,18 @@ void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, cons
     const vepi16 One = vec_set1_epi16(FT_QUANT);
     const v128i LookupIncr = vec128_set1_epi16(8);
 
-    const size_t minCnt = std::min(addCnt, removeCnt);
-
     v128i baseVec = vec128_loadu_epi16(reinterpret_cast<const v128i *>(base));
     for (int b = 0; b < L1_SIZE / 2; b += NUM_REGI * FT_CHUNK_SIZE)
     {
-
-        vepi16 *accPtr0 = reinterpret_cast<vepi16 *>(&accumCache[b]);
-        vepi16 *accPtr1 = reinterpret_cast<vepi16 *>(&accumCache[b + L1_SIZE / 2]);
-
+        const vepi16 *psqt0 = reinterpret_cast<const vepi16 *>(&accumCache[b]);
+        const vepi16 *psqt1 = reinterpret_cast<const vepi16 *>(&accumCache[b + L1_SIZE / 2]);
         vepi16 acc0[NUM_REGI], acc1[NUM_REGI];
-        for (int j = 0; j < NUM_REGI; ++j)
-        {
-            acc0[j] = accPtr0[j];
-            acc1[j] = accPtr1[j];
-        }
-
-        for (size_t i = 0; i < minCnt; ++i)
-        {
-            const vepi16 *add0 = reinterpret_cast<const vepi16 *>(&net->FTWeights[add[i] + b]);
-            const vepi16 *add1 = reinterpret_cast<const vepi16 *>(&net->FTWeights[add[i] + b + L1_SIZE / 2]);
-            const vepi16 *rem0 = reinterpret_cast<const vepi16 *>(&net->FTWeights[remove[i] + b]);
-            const vepi16 *rem1 = reinterpret_cast<const vepi16 *>(&net->FTWeights[remove[i] + b + L1_SIZE / 2]);
-
-            for (int j = 0; j < NUM_REGI; ++j)
-            {
-                acc0[j] = vec_add_epi16(acc0[j], vec_sub_epi16(add0[j], rem0[j]));
-                acc1[j] = vec_add_epi16(acc1[j], vec_sub_epi16(add1[j], rem1[j]));
-            }
-        }
-
-        for (size_t i = minCnt; i < addCnt; ++i)
-        {
-            const vepi16 *wgt0 = reinterpret_cast<const vepi16 *>(&net->FTWeights[add[i] + b]);
-            const vepi16 *wgt1 = reinterpret_cast<const vepi16 *>(&net->FTWeights[add[i] + b + L1_SIZE / 2]);
-
-            for (int j = 0; j < NUM_REGI; ++j)
-            {
-                acc0[j] = vec_add_epi16(acc0[j], wgt0[j]);
-                acc1[j] = vec_add_epi16(acc1[j], wgt1[j]);
-            }
-        }
-
-        for (size_t i = minCnt; i < removeCnt; ++i)
-        {
-            const vepi16 *wgt0 = reinterpret_cast<const vepi16 *>(&net->FTWeights[remove[i] + b]);
-            const vepi16 *wgt1 = reinterpret_cast<const vepi16 *>(&net->FTWeights[remove[i] + b + L1_SIZE / 2]);
-
-            for (int j = 0; j < NUM_REGI; ++j)
-            {
-                acc0[j] = vec_sub_epi16(acc0[j], wgt0[j]);
-                acc1[j] = vec_sub_epi16(acc1[j], wgt1[j]);
-            }
-        }
-
-        for (int j = 0; j < NUM_REGI; ++j)
-        {
-            accPtr0[j] = acc0[j];
-            accPtr1[j] = acc1[j];
-        }
-
         const vepi16 *threat0 = reinterpret_cast<const vepi16 *>(&threatValues[b]);
         const vepi16 *threat1 = reinterpret_cast<const vepi16 *>(&threatValues[b + L1_SIZE / 2]);
         for (int j = 0; j < NUM_REGI; ++j)
         {
-            acc0[j] = vec_add_epi16(acc0[j], threat0[j]);
-            acc1[j] = vec_add_epi16(acc1[j], threat1[j]);
+            acc0[j] = vec_add_epi16(psqt0[j], threat0[j]);
+            acc1[j] = vec_add_epi16(psqt1[j], threat1[j]);
         }
 
         for (int i = 0; i < NUM_REGI; i += 2)
@@ -933,36 +852,6 @@ void NNUE::povActivateAffine(Position *pos, NNUE::FinnyTable *FinnyPointer, cons
     vec128_storeu_epi16(reinterpret_cast<v128i *>(base), baseVec);
 
 #else
-    const size_t minCnt = std::min(addCnt, removeCnt);
-
-    for (size_t i = 0; i < minCnt; ++i)
-    {
-        const auto added = add[i];
-        const auto removed = remove[i];
-        for (int j = 0; j < L1_SIZE; ++j)
-        {
-            accumCache[j] += net->FTWeights[added + j] - net->FTWeights[removed + j];
-        }
-    }
-
-    for (size_t i = minCnt; i < addCnt; ++i)
-    {
-        const auto added = add[i];
-        for (int j = 0; j < L1_SIZE; ++j)
-        {
-            accumCache[j] += net->FTWeights[added + j];
-        }
-    }
-
-    for (size_t i = minCnt; i < removeCnt; ++i)
-    {
-        const auto removed = remove[i];
-        for (int j = 0; j < L1_SIZE; ++j)
-        {
-            accumCache[j] -= net->FTWeights[removed + j];
-        }
-    }
-
     for (int i = 0; i < L1_SIZE / 2; ++i)
     {
         const int32_t value0 = accumCache[i] + threatValues[i];
