@@ -66,6 +66,7 @@ public:
     bool chess960 = false;
     uint8_t castlingRightsMask[64] = {};
     Bitboard castlingPath[4] = {};
+    NNUE::PsqtAccumulator psqtAccumulators[MAXPLY + 1];
     NNUE::ThreatAccumulator threatAccumulators[MAXPLY + 1];
 
     [[nodiscard]] inline BoardState& state()  {
@@ -152,6 +153,10 @@ public:
 
     inline void ChangeSide() {
         side ^= 1;
+    }
+
+    [[nodiscard]] inline NNUE::PsqtAccumulator& psqtAccumulator() {
+        return psqtAccumulators[history.head];
     }
 
     [[nodiscard]] inline NNUE::ThreatAccumulator& threatAccumulator() {

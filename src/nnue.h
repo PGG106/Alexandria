@@ -96,6 +96,25 @@ struct NNUE {
 
     using PovAccumulator = std::array<int16_t, L1_SIZE>;
 
+    struct PsqtDelta {
+        uint8_t piece;
+        Square square;
+    };
+
+    struct alignas(64) PsqtAccumulator {
+        std::array<PovAccumulator, 2> values;
+        PsqtDelta added[2], removed[2];
+        int addedCount = 0, removedCount = 0;
+        bool computed[2] = {};
+        bool needsRefresh[2] = {};
+
+        void reset(bool refresh) {
+            addedCount = removedCount = 0;
+            computed[WHITE] = computed[BLACK] = false;
+            needsRefresh[WHITE] = needsRefresh[BLACK] = refresh;
+        }
+    };
+
     struct ThreatDelta {
         uint8_t attacker;
         uint8_t from;
