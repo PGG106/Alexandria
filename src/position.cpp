@@ -177,9 +177,10 @@ void ParseFen(const std::string& command, Position* pos, const bool chess960) {
     auto findRook = [&](const int color, const bool kingSide) -> int {
         const int kingSquare = KingSQ(pos, color);
         const int rank = color == WHITE ? 7 : 0;
-        const int startFile = get_file[kingSquare];
+        // start from the edge and move towards the king to find the rook
+        const int kingFile = get_file[kingSquare];
         const int step = kingSide ? 1 : -1;
-        for (int file = startFile + step; file >= 0 && file < 8; file += step) {
+        for (int file = kingSide ? 7 : 0;  file != kingFile; file += step) {
             const int rookSquare = rank * 8 + file;
             if (pos->PieceOn(rookSquare) == GetPiece(ROOK, color))
                 return rookSquare;
