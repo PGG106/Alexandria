@@ -603,7 +603,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             // fail-soft beta cutoff
             if (nmpScore >= beta) {
                 // Don't return unproven mates but still return beta
-                if (isMate(nmpScore))
+                if (isDecisive(nmpScore))
                     nmpScore = beta;
 
                 // If we don't have to do a verification search just return the score
