@@ -170,8 +170,8 @@ struct NNUE {
     static int getThreatIndex(int attacker, int victim, Square from, Square to, int perspective, bool flip);
     static int getThreatFeatures(const BoardState &state, int side, bool flip, uint16_t *indices);
 
-    static void recordPieceAddedThreats(const Position *pos, int piece, int square, ThreatAccumulator &accumulator);
-    static void recordPieceRemovedThreats(const Position *pos, int piece, int square, ThreatAccumulator &accumulator);
+    template <bool Add>
+    static void recordPieceThreats(const Position *pos, int piece, int square, ThreatAccumulator &accumulator);
     static void updateThreatAccumulators(Position *pos);
 };
 

@@ -44,13 +44,13 @@ void ClearPieceNNUE(const int piece, const int from, Position* pos) {
     ClearPiece(piece, from, pos);
     auto &psqt = pos->psqtAccumulator();
     psqt.removed[psqt.removedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(from)};
-    NNUE::recordPieceRemovedThreats(pos, piece, from, pos->threatAccumulator());
+    NNUE::recordPieceThreats<false>(pos, piece, from, pos->threatAccumulator());
 }
 
 void AddPieceNNUE(const int piece, const int to, Position* pos) {
     auto &psqt = pos->psqtAccumulator();
     psqt.added[psqt.addedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(to)};
-    NNUE::recordPieceAddedThreats(pos, piece, to, pos->threatAccumulator());
+    NNUE::recordPieceThreats<true>(pos, piece, to, pos->threatAccumulator());
     AddPiece(piece, to, pos);
 }
 
