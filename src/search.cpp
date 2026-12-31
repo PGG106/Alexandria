@@ -250,6 +250,37 @@ void RootSearch(int depth, ThreadData* td, UciOptions* options) {
     std::cout << std::endl;
 }
 
+static bool givesCheck(const Position* pos, Move move) {
+    if (isCastle(move))
+        return false;
+
+    const int us = pos->side;
+    const Square king = KingSQ(pos, us ^ 1);
+    const int type = PieceType[Piece(move)];
+    const Bitboard to = 1ULL << To(move);
+    if (type == PAWN && (getPawnAttacks(king, us ^ 1) & to))
+        return true;
+    if (type == KNIGHT && (getKnightAttacks(king) & to))
+        return true;
+
+    // Recompute rays from the enemy king to include discovered checks.
+    const Bitboard removed = 1ULL << From(move);
+    const Bitboard occ = (pos->Occupancy(BOTH) & ~removed) | to;
+    const Bitboard queens = pos->getPieceColorBB(QUEEN, us);
+
+    Bitboard diagonal = (pos->getPieceColorBB(BISHOP, us) | queens) & ~removed;
+    Bitboard straight = (pos->getPieceColorBB(ROOK, us) | queens) & ~removed;
+    if (type == BISHOP || type == QUEEN)
+        diagonal |= to;
+    if (type == ROOK || type == QUEEN)
+        straight |= to;
+
+    if (getBishopAttacks(king, occ) & diagonal)
+        return true;
+
+    return getRookAttacks(king, occ) & straight;
+}
+
 // SearchPosition is the actual function that handles the search, it sets up the variables needed for the search, calls the AspirationWindowSearch function and handles the console output
 void SearchPosition(int startDepth, int finalDepth, ThreadData* td, UciOptions* options) {
     // variable used to store the score of the best move found by the search (while the move itself can be retrieved from the triangular PV table)
@@ -728,13 +759,14 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
                 const int futilityValue = ss->staticEval + futilityCoeff0() + futilityCoeff1() * lmrDepth;
                 // Futility pruning: if the static eval is so low that even after adding a bonus we are still under alpha we can stop trying quiet moves
+                // excluding moves that give check
                 if (!inCheck
                     && isQuiet
+                    && !givesCheck(pos, move)
                     && lmrDepth < 13
                     && futilityValue <= alpha) {
                     if (bestScore <= futilityValue && !isDecisive(bestScore) && !isMate(futilityValue))
                         bestScore = futilityValue;
-                    skipQuiets = true;
                     continue;
                 }
 
