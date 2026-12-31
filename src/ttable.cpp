@@ -169,7 +169,7 @@ void TTPrefetch(const ZobristKey posKey) {
 }
 
 
-int ScoreToTT(int score, int ply) {
+int ScoreToTT(int score, int ply, int fiftyrule) {
     if(score == SCORE_NONE)
         return SCORE_NONE;
 
@@ -181,14 +181,20 @@ int ScoreToTT(int score, int ply) {
     return score;
 }
 
-int ScoreFromTT(int score, int ply) {
+int ScoreFromTT(int score, int ply, int fiftyrule) {
     if(score == SCORE_NONE)
         return SCORE_NONE;
 
-    if (score > MATE_FOUND)
+    if (score > MATE_FOUND){
+        if(MATE_SCORE - score > 100 - fiftyrule)
+            return MATE_FOUND - 1;
         score -= ply;
-    else if (score < -MATE_FOUND)
+    }
+    else if (score < -MATE_FOUND){
+        if(MATE_SCORE + score > 100 - fiftyrule)
+            return -MATE_FOUND + 1;
         score += ply;
+    }
 
     return score;
 }
