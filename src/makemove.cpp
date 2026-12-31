@@ -40,18 +40,28 @@ void AddPiece(const int piece, const int to, Position* pos) {
         HashKey(pos->state().blackNonPawnKey, PieceKeys[piece][to]);
 }
 
+template <bool ComputeXrays = true>
 void ClearPieceNNUE(const int piece, const int from, Position* pos) {
     ClearPiece(piece, from, pos);
     auto &psqt = pos->psqtAccumulator();
     psqt.removed[psqt.removedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(from)};
-    NNUE::recordPieceThreats<false>(pos, piece, from, pos->threatAccumulator());
+    NNUE::recordPieceThreats<false, ComputeXrays>(pos, piece, from, pos->threatAccumulator());
 }
 
+template <bool ComputeXrays = true>
 void AddPieceNNUE(const int piece, const int to, Position* pos) {
     auto &psqt = pos->psqtAccumulator();
     psqt.added[psqt.addedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(to)};
-    NNUE::recordPieceThreats<true>(pos, piece, to, pos->threatAccumulator());
+    NNUE::recordPieceThreats<true, ComputeXrays>(pos, piece, to, pos->threatAccumulator());
     AddPiece(piece, to, pos);
+}
+
+void ReplacePieceNNUE(const int piece, const int to, Position* pos) {
+    const int captured = pos->PieceOn(to);
+    assert(captured != EMPTY && GetPieceType(captured) != KING);
+    // The destination stays occupied, so no slider ray opens or closes through it.
+    ClearPieceNNUE<false>(captured, to, pos);
+    AddPieceNNUE<false>(piece, to, pos);
 }
 
 void MovePieceNNUE(const int piece, const int from, const int to, Position* pos) {
@@ -134,14 +144,10 @@ void MakePromo(const Move move, Position* pos, const bool capture) {
     // Remove the piece fom the square it moved from
     ClearPieceNNUE(piece, sourceSquare, pos);
 
-    if(capture){
-        const int pieceCap = pos->PieceOn(targetSquare);
-        assert(pieceCap != EMPTY);
-        assert(GetPieceType(pieceCap) != KING);
-        ClearPieceNNUE(pieceCap, targetSquare, pos);
-    }
-    // Set the piece to the destination square, if it was a promotion we directly set the promoted piece
-    AddPieceNNUE(promotedPiece , targetSquare, pos);
+    if (capture)
+        ReplacePieceNNUE(promotedPiece, targetSquare, pos);
+    else
+        AddPieceNNUE(promotedPiece, targetSquare, pos);
 
     resetEpSquare(pos);
 
@@ -173,12 +179,8 @@ void MakeCapture(const Move move, Position* pos) {
 
     pos->state().fiftyMove = 0;
 
-    const int pieceCap = pos->PieceOn(targetSquare);
-    assert(pieceCap != EMPTY);
-    assert(GetPieceType(pieceCap) != KING);
-    ClearPieceNNUE(pieceCap, targetSquare, pos);
-
-    MovePieceNNUE(piece, sourceSquare, targetSquare, pos);
+    ClearPieceNNUE(piece, sourceSquare, pos);
+    ReplacePieceNNUE(piece, targetSquare, pos);
 
     resetEpSquare(pos);
 

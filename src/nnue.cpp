@@ -196,7 +196,7 @@ int NNUE::getThreatFeatures(const BoardState &state, int side, bool flip, uint16
     return count;
 }
 
-template <bool Add>
+template <bool Add, bool ComputeXrays>
 void NNUE::recordPieceThreats(const Position *pos, const int piece, const int square,
                               ThreatAccumulator &accumulator)
 {
@@ -279,6 +279,9 @@ void NNUE::recordPieceThreats(const Position *pos, const int piece, const int sq
                 static_cast<uint8_t>(piece),
                 static_cast<uint8_t>(square)};
 
+        if constexpr (!ComputeXrays)
+            continue;
+
         // Find the piece behind the changed square on the same diagonal.
         const Bitboard behind = getBishopAttacks(from, occupancy)
                               & ~getBishopAttacks(from, occupancy | squareBit)
@@ -308,6 +311,9 @@ void NNUE::recordPieceThreats(const Position *pos, const int piece, const int sq
                 static_cast<uint8_t>(piece),
                 static_cast<uint8_t>(square)};
 
+        if constexpr (!ComputeXrays)
+            continue;
+
         const Bitboard behind = getRookAttacks(from, occupancy)
                               & ~getRookAttacks(from, occupancy | squareBit)
                               & occupancy & ~kings;
@@ -323,8 +329,10 @@ void NNUE::recordPieceThreats(const Position *pos, const int piece, const int sq
     }
 }
 
-template void NNUE::recordPieceThreats<true>(const Position *, int, int, ThreatAccumulator &);
-template void NNUE::recordPieceThreats<false>(const Position *, int, int, ThreatAccumulator &);
+template void NNUE::recordPieceThreats<true, true>(const Position *, int, int, ThreatAccumulator &);
+template void NNUE::recordPieceThreats<false, true>(const Position *, int, int, ThreatAccumulator &);
+template void NNUE::recordPieceThreats<true, false>(const Position *, int, int, ThreatAccumulator &);
+template void NNUE::recordPieceThreats<false, false>(const Position *, int, int, ThreatAccumulator &);
 
 // Collect pairs involving changed pawns; pass all pawns for a full refresh.
 static int getPawnPairFeatures(const Bitboard whitePawns, const Bitboard blackPawns, Bitboard changed,
