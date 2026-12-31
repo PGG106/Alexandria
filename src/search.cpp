@@ -621,7 +621,8 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
             }
         }
         // Razoring
-        if (eval + razoringCoeff() * depth < alpha)
+        if (eval + razoringCoeff() * depth < alpha
+            && alpha < 2000)
         {
             const int razorScore = Quiescence<false>(alpha, beta, 0, td, ss);
             if (razorScore <= alpha)
