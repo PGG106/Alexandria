@@ -62,7 +62,7 @@ void StoreTTEntry(const ZobristKey key, const PackedMove move, int score, int ev
 
 void TTPrefetch(const ZobristKey posKey);
 
-int ScoreToTT(int score, int ply, int fiftyrule);
+int ScoreToTT(int score, int ply);
 
 int ScoreFromTT(int score, int ply, int fiftyrule);
 

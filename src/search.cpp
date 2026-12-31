@@ -702,7 +702,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
             if (pcScore >= pcBeta) {
                 StoreTTEntry(pos->getPoskey(), MoveToTT(move),
-                             ScoreToTT(pcScore, ss->ply, pos->get50MrCounter()), rawEval, HFLOWER,
+                             ScoreToTT(pcScore, ss->ply), rawEval, HFLOWER,
                              pcDepth + 1, pvNode, ttPv);
                 return pcScore;
             }
@@ -987,7 +987,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
     }
 
     if (!excludedMove) {
-        StoreTTEntry(pos->getPoskey(), MoveToTT(bestMove), ScoreToTT(bestScore, ss->ply, pos->get50MrCounter()), rawEval, bound, depth, pvNode, ttPv);
+        StoreTTEntry(pos->getPoskey(), MoveToTT(bestMove), ScoreToTT(bestScore, ss->ply), rawEval, bound, depth, pvNode, ttPv);
     }
 
     return bestScore;
@@ -1154,7 +1154,7 @@ int Quiescence(int alpha, int beta, int depth, ThreadData* td, SearchStack* ss) 
     // Set the TT bound based on whether we failed high, for qsearch we never use the exact bound
     int bound = bestScore >= beta ? HFLOWER : HFUPPER;
 
-    StoreTTEntry(pos->getPoskey(), MoveToTT(bestmove), ScoreToTT(bestScore, ss->ply, pos->get50MrCounter()), rawEval, bound, 0, pvNode, ttPv);
+    StoreTTEntry(pos->getPoskey(), MoveToTT(bestmove), ScoreToTT(bestScore, ss->ply), rawEval, bound, 0, pvNode, ttPv);
 
     return bestScore;
 }
