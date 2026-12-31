@@ -1021,6 +1021,7 @@ int Quiescence(int alpha, int beta, int depth, ThreadData* td, SearchStack* ss) 
 
             // We can also use the TT score as a more accurate form of eval
             if (    ttScore != SCORE_NONE
+                    && !isDecisive(ttScore)
                     && (ttBound & (ttScore >= bestScore ? HFLOWER : HFUPPER)))
                 bestScore = ttScore;
         }
