@@ -759,7 +759,7 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
 
                 const int futilityValue = ss->staticEval + futilityCoeff0() + futilityCoeff1() * lmrDepth;
                 // Futility pruning: if the static eval is so low that even after adding a bonus we are still under alpha we can stop trying quiet moves
-                // excluding moves that give check
+                // excluding moves that give check, put the check last to save compute
                 if (!inCheck
                     && isQuiet
                     && lmrDepth < 13
