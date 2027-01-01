@@ -762,9 +762,9 @@ int Negamax(int alpha, int beta, int depth, const bool cutNode, ThreadData* td, 
                 // excluding moves that give check
                 if (!inCheck
                     && isQuiet
-                    && !givesCheck(pos, move)
                     && lmrDepth < 13
-                    && futilityValue <= alpha) {
+                    && futilityValue <= alpha
+                    && !givesCheck(pos, move)) {
                     if (bestScore <= futilityValue && !isDecisive(bestScore) && !isMate(futilityValue))
                         bestScore = futilityValue;
                     continue;
