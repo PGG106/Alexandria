@@ -169,7 +169,7 @@ void TTPrefetch(const ZobristKey posKey) {
 }
 
 
-int ScoreToTT(int score, int ply, int fiftyrule) {
+int ScoreToTT(int score, int ply) {
     if(score == SCORE_NONE)
         return SCORE_NONE;
 
