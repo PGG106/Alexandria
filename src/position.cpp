@@ -14,8 +14,7 @@ void ResetBoard(Position* pos) {
     pos->history.head = 0;
 
     // The root has no parent to update from, so it always starts out needing a refresh
-    pos->psqtAccumulator().reset(true);
-    pos->threatAccumulator().reset(true);
+    pos->accumulator().reset(true);
 
     // reset board position (pos->pos->bitboards)
     std::memset(pos->state().bitboards, 0ULL, sizeof(pos->state().bitboards));

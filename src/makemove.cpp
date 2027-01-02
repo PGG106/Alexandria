@@ -43,16 +43,16 @@ void AddPiece(const int piece, const int to, Position* pos) {
 template <bool ComputeXrays = true>
 void ClearPieceNNUE(const int piece, const int from, Position* pos) {
     ClearPiece(piece, from, pos);
-    auto &psqt = pos->psqtAccumulator();
+    auto &psqt = pos->accumulator().psqt;
     psqt.removed[psqt.removedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(from)};
-    NNUE::recordPieceThreats<false, ComputeXrays>(pos, piece, from, pos->threatAccumulator());
+    NNUE::recordPieceThreats<false, ComputeXrays>(pos, piece, from, pos->accumulator().threats);
 }
 
 template <bool ComputeXrays = true>
 void AddPieceNNUE(const int piece, const int to, Position* pos) {
-    auto &psqt = pos->psqtAccumulator();
+    auto &psqt = pos->accumulator().psqt;
     psqt.added[psqt.addedCount++] = {static_cast<uint8_t>(piece), static_cast<Square>(to)};
-    NNUE::recordPieceThreats<true, ComputeXrays>(pos, piece, to, pos->threatAccumulator());
+    NNUE::recordPieceThreats<true, ComputeXrays>(pos, piece, to, pos->accumulator().threats);
     AddPiece(piece, to, pos);
 }
 
@@ -219,8 +219,7 @@ void MakeMove(const Move move, Position* pos, std::vector<ZobristKey>& keyHistor
         pos->history.push(pos->state());
     }
 
-    pos->psqtAccumulator().reset(!UPDATE);
-    pos->threatAccumulator().reset(!UPDATE);
+    pos->accumulator().reset(!UPDATE);
 
     // Store position key in the array of searched position
     keyHistory.emplace_back(pos->getPoskey());
@@ -261,12 +260,8 @@ void MakeMove(const Move move, Position* pos, std::vector<ZobristKey>& keyHistor
     // Update pinmasks and checkers
     UpdatePinsAndCheckers(pos);
 
-    // Each king square has a distinct PSQT bucket and mirror combination.
-    if (GetPieceType(Piece(move)) == KING && From(move) != To(move))
-        pos->psqtAccumulator().needsRefresh[Color[Piece(move)]] = true;
-
     if (GetPieceType(Piece(move)) == KING && (get_file[From(move)] > 3) != (get_file[To(move)] > 3))
-        pos->threatAccumulator().needsRefresh[Color[Piece(move)]] = true;
+        pos->accumulator().needsRefresh[Color[Piece(move)]] = true;
 
     // Make sure a freshly generated zobrist key matches the one we are incrementally updating
     assert(pos->getPoskey() == GeneratePosKey(pos));
@@ -283,9 +278,7 @@ void UnmakeMove(Position* pos, std::vector<ZobristKey>& keyHistory) {
 void MakeNullMove(Position* pos, std::vector<ZobristKey>& keyHistory) {
     pos->history.push(pos->state());
 
-    // A null move changes no pieces, so both accumulators inherit the parent values.
-    pos->psqtAccumulator().reset(false);
-    pos->threatAccumulator().reset(false);
+    pos->accumulator().reset(false);
 
     // Store position key in the array of searched position
     keyHistory.emplace_back(pos->getPoskey());

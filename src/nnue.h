@@ -100,20 +100,6 @@ struct NNUE {
         Square square;
     };
 
-    struct alignas(64) PsqtAccumulator {
-        std::array<PovAccumulator, 2> values;
-        PsqtDelta added[2], removed[2];
-        int addedCount = 0, removedCount = 0;
-        bool computed[2] = {};
-        bool needsRefresh[2] = {};
-
-        void reset(bool refresh) {
-            addedCount = removedCount = 0;
-            computed[WHITE] = computed[BLACK] = false;
-            needsRefresh[WHITE] = needsRefresh[BLACK] = refresh;
-        }
-    };
-
     struct ThreatDelta {
         uint8_t attacker;
         uint8_t from;
@@ -121,20 +107,28 @@ struct NNUE {
         uint8_t to;
     };
 
-    struct alignas(64) ThreatAccumulator {
-        std::array<PovAccumulator, 2> values;
-
-        ThreatDelta added[128];
-        ThreatDelta removed[128];
-
+    struct PsqtChanges {
+        PsqtDelta added[2], removed[2];
         int addedCount = 0;
         int removedCount = 0;
+    };
 
+    struct ThreatChanges {
+        ThreatDelta added[MAX_THREAT_FEATURES], removed[MAX_THREAT_FEATURES];
+        int addedCount = 0;
+        int removedCount = 0;
+    };
+
+    struct alignas(64) Accumulator {
+        std::array<PovAccumulator, 2> values;
+        PsqtChanges psqt;
+        ThreatChanges threats;
         bool computed[2] = {};
         bool needsRefresh[2] = {};
 
         void reset(bool refresh) {
-            addedCount = removedCount = 0;
+            psqt.addedCount = psqt.removedCount = 0;
+            threats.addedCount = threats.removedCount = 0;
             computed[WHITE] = computed[BLACK] = false;
             needsRefresh[WHITE] = needsRefresh[BLACK] = refresh;
         }
@@ -152,12 +146,11 @@ struct NNUE {
 
     using FinnyTable = std::array<std::array<std::array<FinnyTableEntry, 2>, INPUT_BUCKETS>, 2>;
 
-    static void refreshPsqt(const Bitboard *bitboards, FinnyTableEntry &cachedEntry, int side, int kingBucket, bool flip);
-    static const PovAccumulator &updatePsqtAccumulator(Position *pos, FinnyTable *FinnyPointer, int side);
+    static const PovAccumulator &refreshPsqt(const Bitboard *bitboards, FinnyTable *FinnyPointer, int side, int kingBucket, bool flip);
+    static void updateAccumulators(Position *pos, FinnyTable *FinnyPointer);
 
-    static void activateAffine(Position *pos, FinnyTable *FinnyPointer, const ThreatAccumulator &threatAccumulator,
-                               uint16_t *base, uint16_t *nnzIndices, int &nnzCount, uint8_t *output);
-    static void povActivateAffine(Position *pos, FinnyTable *FinnyPointer, int side, const PovAccumulator &threatValues,
+    static void activateAffine(Position *pos, uint16_t *base, uint16_t *nnzIndices, int &nnzCount, uint8_t *output);
+    static void povActivateAffine(const PovAccumulator &values,
                                   uint16_t *base, uint16_t *nnzIndices, int &nnzCount, uint8_t *output);
 
     static void propagateL1(const uint8_t *inputs, uint16_t *nnzIndices, int nnzCount, const int8_t *weights, const float *biases, float *output);
@@ -171,8 +164,7 @@ struct NNUE {
     static int getThreatFeatures(const BoardState &state, int side, bool flip, uint16_t *indices);
 
     template <bool Add, bool ComputeXrays>
-    static void recordPieceThreats(const Position *pos, int piece, int square, ThreatAccumulator &accumulator);
-    static void updateThreatAccumulators(Position *pos);
+    static void recordPieceThreats(const Position *pos, int piece, int square, ThreatChanges &accumulator);
 };
 
 // NNZTable stores all the possible 8-bit combinations, active indices and active indices count
